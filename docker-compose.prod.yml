@@ -14,7 +14,7 @@ x-common-variables: &common-variables
   LOG_STACK: 'single,stderr'
 
   DB_CONNECTION: 'mysql'
-  DB_HOST: 'mysql'
+  DB_HOST: '${DB_HOST:-mysql}'
   DB_PORT: '3306'
   DB_DATABASE: '${DB_DATABASE:-mailcoach_db}'
   DB_USERNAME: '${DB_USERNAME:-mailcoach_user}'
@@ -46,8 +46,6 @@ services:
         volumes:
             - 'mailcoach-storage:/var/www/html/storage'
         depends_on:
-            mysql:
-                condition: service_healthy
             redis:
                 condition: service_healthy
 
@@ -71,21 +69,6 @@ services:
           test: ["CMD-SHELL", "php /var/www/html/artisan horizon:status | grep -q 'is running'"]
         depends_on:
             - laravel
-
-
-    mysql:
-        image: 'mysql:8'
-        restart: unless-stopped
-        environment:
-            MYSQL_DATABASE: '${DB_DATABASE}'
-            MYSQL_USER: '${DB_USERNAME}'
-            MYSQL_PASSWORD: '${DB_PASSWORD}'
-            MYSQL_ROOT_PASSWORD: '${DB_PASSWORD}'
-        volumes:
-            - 'mailcoach-db:/var/lib/mysql'
-        healthcheck:
-          # https://stackoverflow.com/a/54854239
-          test: mysqladmin ping -h 127.0.0.1 -u $$MYSQL_USER --password=$$MYSQL_PASSWORD
 
 
     redis:
