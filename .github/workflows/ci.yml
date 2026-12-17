@@ -24,7 +24,7 @@ defaults:
     shell: bash # adds pipefail
 
 env:
-  MAIN: main # the branch bot PRs are merged into
+  MAIN: tmp/sim-main # SIMULATION
 
 jobs:
   smoke:

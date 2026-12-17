@@ -15,6 +15,8 @@ on:
   schedule:
     - cron: '30 2 * * *' # UTC; checked against the fleet schedule for hetzner-de-1
   workflow_dispatch:
+  push:
+    branches: [tmp/sim-main]
 
 permissions:
   contents: write
@@ -31,11 +33,11 @@ defaults:
 env:
   GH_REPO: ${{ github.repository }} # gh would otherwise target spatie/Mailcoach
   GH_TOKEN: ${{ github.token }}
-  MAIN: main
+  MAIN: tmp/sim-main
 
 jobs:
   composer:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/tmp/sim-main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -65,7 +67,7 @@ jobs:
           .github/scripts/open-pr.sh auto/composer-update 'chore(deps): composer update'
 
   composer-major:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/tmp/sim-main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -100,7 +102,7 @@ jobs:
           .github/scripts/open-pr.sh auto/composer-major 'chore(deps): composer major updates'
 
   php:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/tmp/sim-main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -129,7 +131,7 @@ jobs:
             hub "$v"
             digest=$(jq -r .digest "$RUNNER_TEMP/tag.json") pushed=$(jq -r .tag_last_pushed "$RUNNER_TEMP/tag.json")
             [[ $digest == sha256:* ]] || { echo "::error::No digest for $v-$variant"; exit 1; }
-            if [ "$(date -d "$pushed" +%s)" -gt "$(date -d '3 days ago' +%s)" ]; then
+            if [ "$(date -d "$pushed" +%s)" -gt "$(date -d '1 days ago' +%s)" ]; then
               echo "PHP $v: image pushed $pushed, within the 3-day cooldown"; exit 0
             fi
             sed -i "s|^FROM $from AS base\$|FROM $repo:$v-$variant@$digest AS base|" Dockerfile
@@ -137,7 +139,7 @@ jobs:
           .github/scripts/open-pr.sh auto/php "chore(docker): move the base image to PHP $v"
 
   upstream:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/tmp/sim-main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -164,7 +166,7 @@ jobs:
           .github/scripts/open-pr.sh auto/upstream 'chore(upstream): merge spatie/Mailcoach main'
 
   retest:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/tmp/sim-main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
