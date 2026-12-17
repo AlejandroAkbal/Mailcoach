@@ -565,9 +565,12 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::table('users', function (Blueprint $table) {
-            $table->timestamp('welcome_valid_until')->nullable();
-        });
+        // The users migration already adds this column on a new database.
+        if (! Schema::hasColumn('users', 'welcome_valid_until')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->timestamp('welcome_valid_until')->nullable();
+            });
+        }
 
         Schema::create('mailcoach_settings', function (Blueprint $table) {
             $table->string('key')->index();

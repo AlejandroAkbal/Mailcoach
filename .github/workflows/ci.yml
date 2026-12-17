@@ -1,0 +1,58 @@
+# Builds the production image the way Coolify does (docker-compose.prod.yml), boots web,
+# Horizon, MySQL and Redis, runs Coolify's post-deployment command (which migrates the
+# empty database), then requires /login to answer 200 and Horizon to be running.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml:.github/compose.ci.yml
+      COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+      APP_URL: http://localhost:8080
+      DB_PASSWORD: ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # the Dockerfile copies the work tree into the image
+
+      - name: Check the Composer token
+        run: test -n "$COMPOSER_AUTH" || { echo '::error::Secret COMPOSER_AUTH is not set'; exit 1; }
+
+      - name: Build
+        run: docker compose build laravel
+
+      - name: Boot
+        run: |
+          echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          APP_KEY=$(tail -1 "$GITHUB_ENV" | cut -d= -f2-) docker compose up -d --no-build --wait --wait-timeout 300
+
+      - name: Post-deployment command (as Coolify runs it)
+        run: docker compose exec -T laravel /usr/bin/composer run-script postdeploy
+
+      - name: /login answers 200
+        run: |
+          code=$(docker compose exec -T laravel curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/login)
+          echo "GET /login -> $code"
+          test "$code" = 200
+
+      - name: Horizon is running
+        run: docker compose exec -T laravel-horizon php artisan horizon:status | tee /dev/stderr | grep -q 'is running'
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --tail=150

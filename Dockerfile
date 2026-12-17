@@ -1,22 +1,14 @@
-ARG PHP_VERSION=8
-ARG NODE_VERSION=22
-
-FROM node:${NODE_VERSION}-alpine AS node
 # https://serversideup.net/open-source/docker-php/docs/getting-started/installation
-FROM serversideup/php:${PHP_VERSION}-fpm-nginx-alpine AS base
+# Pinned by digest because the tag is republished in place: the 2026-12-15 rebuild broke
+# `install-php-extensions bcmath`. This digest is v5.2.5 (Alpine 3.24, 2026-12-09).
+# Dependabot proposes new digests, and CI must pass before one is merged.
+FROM serversideup/php:8.5-fpm-nginx-alpine@sha256:e5bd5da2bcca2977d98ae2b2a445ec0b296711bb6988676fda70ac702bee9919 AS base
 
 ENV PHP_OPCACHE_ENABLE=1
 ENV HEALTHCHECK_PATH=/up
 
+# Build-time only: an ENV would leave the Satis token readable by the running app.
 ARG COMPOSER_AUTH
-ENV COMPOSER_AUTH="${COMPOSER_AUTH}"
-
-##############################################################################
-
-COPY --from=node /usr/lib /usr/lib
-COPY --from=node /usr/local/lib /usr/local/lib
-COPY --from=node /usr/local/include /usr/local/include
-COPY --from=node /usr/local/bin /usr/local/bin
 
 ##############################################################################
 
@@ -35,7 +27,9 @@ RUN chown -R www-data:www-data storage && \
 USER root
 
 # Laravel medialibrary requirements - https://spatie.be/docs/laravel-medialibrary/v11/installation-setup#content-setting-up-optimization-tools
-RUN docker-php-serversideup-dep-install-alpine "ffmpeg jpegoptim optipng pngquant gifsicle libavif"
+# Node comes from the base image's own Alpine: copying it from a node image breaks apk
+# as soon as the two images are on different Alpine releases.
+RUN docker-php-serversideup-dep-install-alpine "ffmpeg jpegoptim optipng pngquant gifsicle libavif nodejs npm"
 
 RUN install-php-extensions \
     # Laravel requirements
