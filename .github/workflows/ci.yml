@@ -28,6 +28,8 @@ env:
 
 jobs:
   smoke:
+    # The auto/* branches are tested by the workflow_dispatch run their bot starts.
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'auto/')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -104,9 +106,9 @@ jobs:
       group: merge-to-main
       queue: max # keep every waiting merge instead of cancelling all but one
     permissions:
-      contents: write
+      contents: read # the push uses the deploy key
       pull-requests: read
-      actions: write # to retest the other bot PRs on the new main
+      actions: write # to start Auto-update after a merge
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -134,6 +136,9 @@ jobs:
           if [ "$(jq -r .head.sha <<< "$pr")" != "$HEAD_SHA" ]; then
             echo "::notice::The PR has a newer commit; its own CI run merges it"; exit 0
           fi
+          # Only bot commits: a human commit on a bot branch (e.g. a migration fix) is merged by hand.
+          humans=$(git log --first-parent --format=%an "$TESTED_BASE..$HEAD_SHA" | { grep -vxE 'github-actions\[bot\]|dependabot\[bot\]' || true; } | sort -u | xargs)
+          if [ -n "$humans" ]; then echo "::notice::$BRANCH has commits by $humans: it is merged by hand"; exit 0; fi
           echo "number=$(jq -r .number <<< "$pr")" >> "$GITHUB_OUTPUT"
 
       - name: Push the tested merge to main
@@ -142,25 +147,22 @@ jobs:
           DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
           MERGE_MESSAGE: 'Merge pull request #${{ steps.pr.outputs.number }} from ${{ github.repository_owner }}/${{ github.head_ref || github.ref_name }}'
         run: |
-          retest() { echo "::notice::$1; testing again on the current $MAIN"; gh workflow run ci.yml --ref "$BRANCH"; exit 0; }
-          test -n "$DEPLOY_KEY" || { echo '::error::Secret AUTOMERGE_DEPLOY_KEY is not set (Actions and Dependabot secrets); see FORK.md'; exit 1; }
+          # Auto-update rebuilds the auto/* branches on the current main and retests Dependabot's PRs.
+          retest() { echo "::notice::$1; testing again on the current $MAIN"; gh workflow run auto-update.yml --ref "$MAIN"; exit 0; }
           .github/scripts/merge-into.sh "$MAIN" "$HEAD_SHA" > "$RUNNER_TEMP/merged"
           base=$(sed -n 's/^base=//p' "$RUNNER_TEMP/merged") tree=$(sed -n 's/^tree=//p' "$RUNNER_TEMP/merged")
           [ "$base" = "$TESTED_BASE" ] || retest "$MAIN moved since the test"
           [ "$tree" = "$TESTED_TREE" ] || { echo "::error::The merge differs from the tested one"; exit 1; }
-          # A deploy key, unlike GITHUB_TOKEN, may push workflow changes (Actions updates), and its
-          # push starts CI on main and the Coolify webhook. Not forced: if main moved, it is refused.
-          install -m 600 /dev/null "$RUNNER_TEMP/key" && printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/key"
-          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known_hosts"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
-          git push "git@github.com:$GH_REPO.git" "HEAD:refs/heads/$MAIN" || retest "The push was refused"
-          rm -f "$RUNNER_TEMP/key"
+          # Its push starts CI on main and the Coolify webhook. Not forced: if main moved, it is refused.
+          . .github/scripts/deploy-key.sh
+          if ! git push "$push_url" "HEAD:refs/heads/$MAIN"; then
+            [ "$(git ls-remote origin "refs/heads/$MAIN" | cut -f1)" = "$TESTED_BASE" ] || retest "$MAIN moved during the push"
+            echo "::error::The push to $MAIN was refused although $MAIN did not move: check the deploy key \"CI automerge\" and any rules on $MAIN"
+            exit 1
+          fi
 
-      - name: Test the other bot PRs again on the new main
+      - name: Rebuild the other updates on the new main
         if: steps.pr.outputs.number
-        run: |
-          gh api "repos/$GH_REPO/pulls?base=$MAIN&state=open" --paginate \
-            --jq '.[] | select(.user.login == "dependabot[bot]" or .user.login == "github-actions[bot]") | .head.ref' |
-            while read -r branch; do
-              if [ "$branch" != "$BRANCH" ]; then gh workflow run ci.yml --ref "$branch"; fi
-            done
+        # Bot branches that touch the same files (composer.lock) conflict now; Auto-update
+        # rebuilds them on the new main and tests the open Dependabot PRs again.
+        run: gh workflow run auto-update.yml --ref "$MAIN"

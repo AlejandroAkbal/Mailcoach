@@ -6,15 +6,16 @@ in files of our own, and list every edit to an upstream file below.
 
 ## How it stays up to date
 
-Nothing floats at build time except npm (below): every update is a pull request, CI tests it,
-and CI merges it when it passes. No human step.
+Every update is a pull request; CI tests it and merges it when it passes, with no human step.
+At build time only Alpine packages (`apk`, for PHP extensions and image tools) and npm (3-day
+window, below) are resolved afresh, so Coolify's build can differ slightly from CI's.
 
 | What | How | When (UTC) |
 |---|---|---|
 | Upstream (`spatie/Mailcoach` main) | `.github/workflows/auto-update.yml`, job `upstream`: merges into `auto/upstream` | daily 02:30 |
-| Composer packages, indirect ones included | same workflow, job `composer` (`auto/composer-update`): `composer update` with the 3-day cooldown set in `composer.json`; a package with a security advisory gets its fix at once (`--no-cooldown`) | daily 02:30 |
+| Composer packages, indirect ones included | same workflow, job `composer` (`auto/composer-update`): `composer update` with the 3-day cooldown set in `composer.json`; a package with a security advisory gets its fix at once (`--no-cooldown`), also in its own PR (`auto/composer-security`) | daily 02:30 |
 | Composer majors | job `composer-major` (`auto/major/<package>`, one PR per package): raises the constraint in `composer.json` of each direct package with a new major that installs | daily 02:30 |
-| PHP version (8.5 → 8.6 → 9.0) | job `php` (`auto/php`): moves the base image to the newest PHP tag, once that image is 3 days old | daily 02:30 |
+| PHP version (8.5 → 8.6 → 9.0) | job `php` (`auto/php`): moves the base image to the newest PHP tag, using a release image (`…-v5.x.y`) at least 3 days old | daily 02:30 |
 | Base image digest (security rebuilds of the current PHP tag) | Dependabot (`.github/dependabot.yml`), 3-day cooldown | daily 03:00 |
 | GitHub Actions, majors included | Dependabot, 3-day cooldown, one grouped PR | Mondays 03:00 |
 | npm packages (no lock file) | `npm install --before` = 3 days ago, at image build | each build |
@@ -24,8 +25,11 @@ builds the production image from `docker-compose.prod.yml`, boots web, Horizon, 
 Redis, runs the post-deployment command (which migrates an empty database), and requires
 `/login` 200 and Horizon running. On a bot PR its `merge` job then pushes that exact tested
 merge to `main` with the deploy key `AUTOMERGE_DEPLOY_KEY` (a repository secret for both
-Actions and Dependabot). `GITHUB_TOKEN` cannot do this: it may not change workflow files, and
-its pushes start no CI and no deploy. If `main` moved in the meantime, the PR is tested again.
+Actions and Dependabot), which also pushes the bot branches. `GITHUB_TOKEN` cannot do this: it
+may not push workflow changes (Actions updates, or a bot branch rebuilt after one), and its
+pushes start no CI. If `main` moved in the meantime, the PR is tested again, and after each
+merge Auto-update rebuilds the other bot branches on the new `main`. A bot branch with a human
+commit is never merged automatically.
 A push to `main` deploys through Coolify's GitHub webhook. A failing update never reaches
 `main`: Coolify keeps running the last good image. The Hermes job "Mailcoach deploy monitor"
 alerts on failed deploys, undeployed commits, failed update or bot-PR CI runs, and update PRs
@@ -34,7 +38,11 @@ open for more than 30 hours.
 A bot PR that stays open means CI failed: read its CI run. The usual causes:
 
 - **A new PHP version or a Composer major that the app does not support yet:** nothing to do
-  (it is tested again daily and merges when it passes), or fix the code on that branch.
+  (it is rebuilt and tested daily and merges when it passes), or fix it on that branch and
+  merge by hand. PHP 8.6 is such a case as of 2026-12-17: Laravel 12 floods it with
+  deprecations and the smoke test fails.
+- **Majors that need each other** are tried together (`auto/major/together`); one that cannot
+  install at all only shows as a warning in the Auto-update run.
 - **New Mailcoach migrations:** Mailcoach ships schema changes as stubs in
   `vendor/spatie/laravel-mailcoach/database/migrations`, which are not published on update.
   When they change, CI stops. On the bot branch, write a migration in `database/migrations`
