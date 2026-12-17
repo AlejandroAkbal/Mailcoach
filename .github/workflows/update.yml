@@ -28,6 +28,8 @@ env:
 
 jobs:
   update:
+    # A manual run from another branch would merge that whole branch into main.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -42,10 +44,14 @@ jobs:
         id: update
         if: github.event_name != 'pull_request'
         run: |
-          if git fetch -q --depth=1 origin "$BRANCH" 2>/dev/null &&
-             [ "$(git log -1 --format=%an FETCH_HEAD)" != 'github-actions[bot]' ]; then
-            echo "::error::$BRANCH has manual commits. Merge or delete it to resume updates."
-            exit 1
+          ref=$(git ls-remote origin "refs/heads/$BRANCH") # empty if the branch does not exist
+          echo "remote_sha=${ref%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
+          if [ -n "$ref" ]; then
+            git fetch -q --depth=1 origin "$BRANCH"
+            if [ "$(git log -1 --format=%an FETCH_HEAD)" != 'github-actions[bot]' ]; then
+              echo "::error::$BRANCH has manual commits. Merge or delete it to resume updates."
+              exit 1
+            fi
           fi
           docker run --rm --user root -v "$PWD:/var/www/html" --entrypoint composer \
             "serversideup/php:$PHP_VERSION-fpm-nginx-alpine" \
@@ -57,13 +63,14 @@ jobs:
         if: steps.update.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          REMOTE_SHA: ${{ steps.update.outputs.remote_sha }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -qC "$BRANCH"
           git commit -qm 'chore(deps): composer update' composer.lock
           gh auth setup-git
-          git push -qf origin "$BRANCH"
+          git push -q --force-with-lease="$BRANCH:$REMOTE_SHA" origin "$BRANCH"
           test "$(gh pr list --head "$BRANCH" --json number --jq length)" != 0 ||
             gh pr create --base main --head "$BRANCH" --title 'chore(deps): composer update' \
               --body 'Automatic update. It merges itself once the build and smoke test pass.'
