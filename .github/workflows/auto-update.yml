@@ -53,11 +53,11 @@ jobs:
           . .github/scripts/composer.sh
           failed=0
           # Security fixes alone first, so that a failing routine update cannot hold them back.
-          security_fixes
+          security_fixes || failed=1
           .github/scripts/open-pr.sh auto/composer-security 'chore(deps): composer security fixes' || failed=1
           git reset -q --hard "$GITHUB_SHA"
           composer update "${opts[@]}"
-          security_fixes
+          security_fixes || failed=1
           .github/scripts/open-pr.sh auto/composer-update 'chore(deps): composer update' || failed=1
           exit "$failed"
 
@@ -79,8 +79,10 @@ jobs:
           . .github/scripts/composer.sh
           composer outdated --direct --major-only --locked --format=json --no-interaction \
             '--ignore-platform-req=ext-*' > "$RUNNER_TEMP/outdated.json"
-          # ^11 for 10.x -> 11.y; ^0.6 for 0.5 -> 0.6
-          mapfile -t majors < <(jq -r '(.locked // .installed // [])[]
+          # ^11 for 10.x -> 11.y; ^0.6 for 0.5 -> 0.6. Only ^ constraints are raised: one written
+          # otherwise (1.2.*, 1.2.3) holds the package back on purpose.
+          mapfile -t majors < <(jq -r --slurpfile json composer.json '(.locked // .installed // [])[]
+            | select(($json[0].require + ($json[0]["require-dev"] // {}))[.name] // "" | startswith("^"))
             | (.latest | ltrimstr("v") | split(".")) as $v
             | "\(.name):^\(if $v[0] == "0" then "0.\($v[1])" else $v[0] end)"' "$RUNNER_TEMP/outdated.json")
           raise() { # raise <package:constraint>...: require and install them together
@@ -204,7 +206,7 @@ jobs:
               . .github/scripts/composer.sh
               composer update "${opts[@]}"
               security_fixes
-              git commit -qm 'chore(deps): composer update for upstream composer.json changes' composer.lock
+              git diff --quiet composer.lock || git commit -qm 'chore(deps): composer update for upstream composer.json changes' composer.lock
             fi
           fi
           .github/scripts/open-pr.sh auto/upstream 'chore(upstream): merge spatie/Mailcoach main'

@@ -20,7 +20,10 @@ security_fixes() {
   mapfile -t vulnerable < <(jq -r '.advisories | keys[]' "$RUNNER_TEMP/audit.json")
   if [ "${#vulnerable[@]}" -gt 0 ]; then
     echo "Security fixes without the cooldown: ${vulnerable[*]}"
-    composer update "${vulnerable[@]}" --with-dependencies --no-cooldown "${opts[@]}"
+    if ! composer update "${vulnerable[@]}" --with-dependencies --no-cooldown "${opts[@]}"; then
+      echo "::error::The security fixes for ${vulnerable[*]} do not install within composer.json's constraints: fix by hand"
+      return 1
+    fi
     composer audit --locked || echo '::warning::Advisories remain that have no fixed release yet'
   fi
 }
