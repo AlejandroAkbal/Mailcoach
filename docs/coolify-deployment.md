@@ -34,7 +34,7 @@ This repository provides an **automated, battle-tested Docker Compose template d
 - 🚀 **Turnkey Coolify 4 Support:** Pre-configured `docker-compose.prod.yml` that works seamlessly with Coolify's Docker Compose build pack.
 - ⚡ **Full Laravel Horizon Worker:** Dedicated queue processing container with configured queues (`mailcoach-general`, `mailcoach-heavy`, `mailcoach-feedback`) and health checks.
 - 🔒 **Satis Authentication:** The license (`COMPOSER_AUTH`) is a Docker build argument: it stays out of git and out of the running app's environment, but it is visible in the image history on the server.
-- 🔄 **Automatic Updates:** Upstream, Composer and base image updates arrive as PRs that CI tests and merges; GitHub Actions updates are merged by hand (see `FORK.md`).
+- 🔄 **Automatic Updates:** Upstream, Composer (majors too), the PHP version, the base image and GitHub Actions arrive as PRs that CI tests and merges (see `FORK.md`).
 - 🛡️ **Zero Downtime & Isolated Resources:** Portable image tagging (`${COOLIFY_RESOURCE_UUID:-mailcoach}-laravel:latest`) that prevents image collisions across multi-tenant servers.
 - 📧 **Enterprise Email Ready:** Built-in support for Amazon SES (with SNS webhook feedback for bounces/complaints), Postmark, Mailgun, and SendGrid.
 
@@ -121,7 +121,7 @@ php artisan mailcoach:make-user
 
 ## 🔄 Maintenance & Updating
 
-Updates are automatic: upstream syncs, Composer packages (3-day cooldown, security fixes at once) and the Docker base image each arrive as a pull request that CI tests and merges, and a merge to `main` deploys. GitHub Actions updates arrive monthly and are merged by hand. See [`FORK.md`](../FORK.md) for how it works and what to do when an update PR stays open (for example, when Mailcoach ships new migrations, which must be added by hand).
+Updates are automatic: upstream syncs, Composer packages (3-day cooldown, security fixes at once, majors too), the PHP version and digest of the Docker base image, and GitHub Actions each arrive as a pull request that CI tests and merges, and a merge to `main` deploys. See [`FORK.md`](../FORK.md) for how it works and what to do when an update PR stays open (for example, when Mailcoach ships new migrations, which must be added by hand).
 
 During deployment, Coolify runs `composer run-script postdeploy` (`php artisan optimize`, then `php artisan migrate --force --isolated`).
 
