@@ -7,7 +7,7 @@
 **Turnkey, production-ready Docker Compose deployment for Spatie Mailcoach Self-Hosted with Laravel Horizon, Redis, MySQL & Amazon SES.**
 
 [![Coolify](https://img.shields.io/badge/Coolify-v4-purple.svg?style=flat-square&logo=docker)](https://coolify.io)
-[![PHP](https://img.shields.io/badge/PHP-8.3-777BB4.svg?style=flat-square&logo=php)](https://www.php.net)
+[![PHP](https://img.shields.io/badge/PHP-8.5-777BB4.svg?style=flat-square&logo=php)](https://www.php.net)
 [![Laravel](https://img.shields.io/badge/Laravel-12.x-FF2D20.svg?style=flat-square&logo=laravel)](https://laravel.com)
 [![Horizon](https://img.shields.io/badge/Laravel-Horizon-4054B2.svg?style=flat-square&logo=laravel)](https://laravel.com/docs/horizon)
 [![Spatie Mailcoach](https://img.shields.io/badge/Mailcoach-v10.5-00D984.svg?style=flat-square)](https://mailcoach.app/self-hosted)
@@ -33,8 +33,8 @@ This repository provides an **automated, battle-tested Docker Compose template d
 
 - 🚀 **Turnkey Coolify 4 Support:** Pre-configured `docker-compose.prod.yml` that works seamlessly with Coolify's Docker Compose build pack.
 - ⚡ **Full Laravel Horizon Worker:** Dedicated queue processing container with configured queues (`mailcoach-general`, `mailcoach-heavy`, `mailcoach-feedback`) and health checks.
-- 🔒 **Secure Satis Authentication:** License credentials are passed securely via Docker build arguments (`COMPOSER_AUTH`), ensuring zero credential leakage into git history or public layers.
-- 🔄 **Friction-Free Updates:** Streamlined dependency update workflow without messy migration collisions or manual schema diffing.
+- 🔒 **Satis Authentication:** The license (`COMPOSER_AUTH`) is a Docker build argument: it stays out of git and out of the running app's environment, but it is visible in the image history on the server.
+- 🔄 **Automatic Updates:** Upstream, Composer, base image and Actions updates arrive as PRs that CI tests and merges (see `FORK.md`).
 - 🛡️ **Zero Downtime & Isolated Resources:** Portable image tagging (`${COOLIFY_RESOURCE_UUID:-mailcoach}-laravel:latest`) that prevents image collisions across multi-tenant servers.
 - 📧 **Enterprise Email Ready:** Built-in support for Amazon SES (with SNS webhook feedback for bounces/complaints), Postmark, Mailgun, and SendGrid.
 
@@ -50,7 +50,7 @@ This repository provides an **automated, battle-tested Docker Compose template d
                                                   ▼
 ┌─────────────────────────┐             ┌───────────────────┐             ┌─────────────────────────┐
 │     Redis (Alpine)      │◄────────────┤   laravel (Web)   ├────────────►│         MySQL 8         │
-│  Queues, Cache, Session │             │ Nginx + PHP-8.3   │             │   Persistent Storage    │
+│  Queues, Cache, Session │             │ Nginx + PHP-8.5   │             │   Persistent Storage    │
 └────────────▲────────────┘             └───────────────────┘             └────────────▲────────────┘
              │                                                                         │
              ├─────────────────────────────────────────┐                               │
@@ -121,39 +121,9 @@ php artisan mailcoach:make-user
 
 ## 🔄 Maintenance & Updating
 
-Spatie maintains Mailcoach through private Satis package releases (`spatie/laravel-mailcoach`), rather than frequent commits to the starter template.
+Updates are automatic: upstream syncs, Composer packages (3-day cooldown, security fixes at once), the Docker base image and GitHub Actions each arrive as a pull request that CI tests and merges, and a merge to `main` deploys. See [`FORK.md`](../FORK.md) for how it works and what to do when an update PR stays open (for example, when Mailcoach ships new migrations, which must be added by hand).
 
-To update your Mailcoach deployment to the latest upstream release:
-
-```shell
-# 1. Update composer dependencies to latest Spatie release
-docker run --rm \
-  -u "$(id -u):$(id -g)" \
-  -v "$(pwd):/var/www/html" \
-  -w /var/www/html \
-  laravelsail/php83-composer:latest \
-  composer update spatie/laravel-mailcoach -W
-
-# 2. Bump composer constraints
-docker run --rm \
-  -u "$(id -u):$(id -g)" \
-  -v "$(pwd):/var/www/html" \
-  -w /var/www/html \
-  laravelsail/php83-composer:latest \
-  composer bump
-
-# 3. Commit and push to trigger Coolify automatic deployment
-git add composer.json
-git commit -m "chore: upgrade Mailcoach to latest release"
-git push origin main
-```
-
-During deployment, Coolify automatically runs:
-```bash
-php artisan optimize
-php artisan migrate --force --isolated
-```
-*Note: You do **not** need to manually diff or republish migrations for routine package updates. Spatie tracks applied schema migrations in the `migrations` table, and Laravel executes any newly added migrations idempotently.*
+During deployment, Coolify runs `composer run-script postdeploy` (`php artisan optimize`, then `php artisan migrate --force --isolated`).
 
 ---
 
