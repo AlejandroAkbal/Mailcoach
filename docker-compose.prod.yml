@@ -63,6 +63,8 @@ services:
         command: ["php", "/var/www/html/artisan", "horizon"]
         restart: unless-stopped
         # Docker's default is 10 s; give running jobs (sends) time to finish on deploys.
+        # Horizon finishes its jobs on SIGTERM; the image's own stop signal is meant for PHP-FPM.
+        stop_signal: SIGTERM
         stop_grace_period: 2m
         environment:
           PHP_FPM_POOL_NAME: "my-app_horizon"

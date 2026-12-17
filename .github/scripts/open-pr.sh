@@ -30,8 +30,14 @@ if [ -n "$remote" ]; then
   fi
 fi
 
-. .github/scripts/deploy-key.sh
-git push -q --force-with-lease="refs/heads/$branch:$remote" "$push_url" "HEAD:refs/heads/$branch"
+if [ -n "$remote" ] && [ "$(git rev-parse 'FETCH_HEAD^{tree}' 'FETCH_HEAD^1')" = "$(git rev-parse 'HEAD^{tree}' 'HEAD^1')" ]; then
+  # Same update on the same main: keep the branch and its CI result (no new run to cancel).
+  echo "$branch already has this update"
+  [ -n "$open" ] && exit 0
+else
+  . .github/scripts/deploy-key.sh
+  git push -q --force-with-lease="refs/heads/$branch:$remote" "$push_url" "HEAD:refs/heads/$branch"
+fi
 if [ -z "$open" ]; then
   gh pr create --base "$MAIN" --head "$branch" --title "$title" \
     --body "Opened by the Auto-update workflow. CI merges it when the production image builds and boots; if CI fails, it stays open for a human (see FORK.md)."

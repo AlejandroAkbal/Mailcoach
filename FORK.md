@@ -55,7 +55,8 @@ A bot PR that stays open means CI failed: read its CI run. The usual causes:
 
 The workflow never overwrites a human commit on an `auto/*` branch: that update pauses until
 the branch is merged or deleted. Closing a bot PR does not stop an update; to hold a package
-back, constrain it in `composer.json` (for example `"vendor/package": "1.2.*"`).
+back, constrain it in `composer.json` without `^` (for example `"vendor/package": "1.2.*"`):
+the major job only raises `^` constraints.
 
 ## Divergence from upstream
 
