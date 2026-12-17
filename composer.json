@@ -28,7 +28,7 @@
         "laravel/tinker": "^3",
         "laravel/ui": "^4.6.3",
         "nunomaduro/essentials": "^1.2.0",
-        "spatie/laravel-mailcoach": "^10.5.3",
+        "spatie/laravel-mailcoach": "^11",
         "spatie/laravel-welcome-notification": "^2.5.0"
     },
     "require-dev": {
