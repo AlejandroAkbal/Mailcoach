@@ -12,18 +12,6 @@ ARG COMPOSER_AUTH
 
 ##############################################################################
 
-WORKDIR /var/www/html
-
-COPY --chown=www-data:www-data . .
-
-
-# Fix permissions
-# TODO: find alternative way to fix permissions
-RUN chown -R www-data:www-data storage && \
-    chmod -R 775 storage
-
-##############################################################################
-
 USER root
 
 # Laravel medialibrary requirements - https://spatie.be/docs/laravel-medialibrary/v11/installation-setup#content-setting-up-optimization-tools
@@ -35,15 +23,27 @@ RUN install-php-extensions \
     # Laravel requirements
     bcmath intl \
     # Laravel medialibrary
-    exif gd imagick/imagick@master
-
-# TODO: Restore imagick version when imagick supports PHP 8.3 officially
+    # imagick: the master commit CI built on 2026-12-17, pinned so builds do not drift.
+    exif gd imagick/imagick@6e058f221ce6e51173608b99da6e47e45b621934
 
 # There is no npm lock file, so the 3-day release age is applied when npm resolves.
 ARG NPM_BEFORE_SECONDS=259200
 RUN npm install -g --no-audit --before="$(date -u -d "@$(($(date +%s) - NPM_BEFORE_SECONDS))" +%Y-%m-%dT%H:%M:%SZ)" svgo
 
 USER www-data
+
+##############################################################################
+
+# The system layers above come first so that a code change does not rebuild them.
+WORKDIR /var/www/html
+
+COPY --chown=www-data:www-data . .
+
+
+# Fix permissions
+# TODO: find alternative way to fix permissions
+RUN chown -R www-data:www-data storage && \
+    chmod -R 775 storage
 
 RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
 

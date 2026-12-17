@@ -10,27 +10,37 @@ in files of our own, and list every edit to an upstream file below.
 |---|---|---|
 | Upstream (`spatie/Mailcoach` main) | `.github/workflows/auto-update.yml`, job `upstream`: merges into `auto/upstream` | daily 02:30 |
 | Composer packages, indirect ones included | same workflow, job `composer`: `composer update` with the 3-day cooldown set in `composer.json`; a package with a security advisory gets its fix at once (`--no-cooldown`) | daily 02:30 |
-| Docker base image (pinned by digest), GitHub Actions | Dependabot (`.github/dependabot.yml`), 3-day cooldown | 03:00 |
+| Docker base image (pinned by digest) | Dependabot (`.github/dependabot.yml`), 3-day cooldown | daily 03:00 |
+| GitHub Actions | Dependabot, 3-day cooldown; merged by hand, since `GITHUB_TOKEN` may not merge workflow changes | monthly |
 | npm packages (no lock file) | `npm install --before` = 3 days ago, at image build | each build |
 
 Each update arrives as a pull request. `.github/workflows/ci.yml` builds the production image
 from `docker-compose.prod.yml`, boots web, Horizon, MySQL and Redis, runs the post-deployment
 command (which migrates an empty database), requires `/login` 200 and Horizon running, and
-then merges the bot's PR. A merge to `main` deploys through Coolify's GitHub webhook.
-Majors (Composer constraints, PHP version, Actions majors) stay manual.
+then merges the bot's PR, but only if it is up to date with `main` (otherwise it waits for
+a rebase or the next daily run). A merge to `main` deploys through Coolify's GitHub webhook.
+Majors (Composer constraints, PHP version, Actions majors) stay manual. The Hermes job
+"Mailcoach deploy monitor" alerts on failed deploys, undeployed commits, failed update runs
+and update PRs open for more than 30 hours.
 
-A PR that stays open means CI failed: read its CI run. The two usual causes:
+A PR that stays open means CI failed: read its CI run. The usual causes:
 
-- **Upstream conflict:** the `upstream` job fails and names the files. Merge
-  `spatie/Mailcoach` main by hand, keeping the edits listed below.
 - **New Mailcoach migrations:** Mailcoach ships schema changes as stubs in
   `vendor/spatie/laravel-mailcoach/database/migrations`, which are not published on update.
-  When they change, CI stops. Write a migration in `database/migrations` with the schema
-  change (see `2026_09_23_000000_update_mailcoach_tables_to_v10_5.php`), then update
-  `.github/mailcoach-migrations.sha256` (`sha256sum *` in that folder).
+  When they change, CI stops. On the `auto/composer-update` branch, write a migration in
+  `database/migrations` with the schema change (see
+  `2026_09_23_000000_update_mailcoach_tables_to_v10_5.php`), update
+  `.github/mailcoach-migrations.sha256` (`sha256sum *` in that folder), push, and merge the
+  PR by hand once CI passes. The branch is then deleted and updates resume.
+- **Upstream conflict:** the `upstream` job fails and names the files. Merge
+  `spatie/Mailcoach` main by hand, keeping the edits listed below. If upstream changed
+  `composer.json`, run `composer update` too, so that `composer.lock` matches. If upstream adds
+  workflow files, the bot cannot push them (`GITHUB_TOKEN` may not change workflows): merge
+  by hand, and delete upstream workflows that should not run here.
 
-Never commit to the `auto/*` branches: the workflow refuses to overwrite a human commit,
-and updates stop until that branch is merged or deleted.
+The workflow never overwrites a human commit on an `auto/*` branch: that update pauses until
+the branch is merged or deleted. Closing a bot PR does not stop an update; to hold a package
+back, constrain it in `composer.json` (for example `"vendor/package": "1.2.*"`).
 
 ## Divergence from upstream
 

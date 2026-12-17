@@ -1,7 +1,8 @@
 # The Docker base image (pinned by digest in the Dockerfile) and GitHub Actions.
 # Composer packages are updated by .github/workflows/auto-update.yml instead: Dependabot
 # does not update Composer's indirect packages (Livewire comes in through Mailcoach).
-# CI merges Dependabot PRs once the production image builds and boots.
+# CI merges the base-image PRs once the production image builds and boots. Actions PRs
+# change workflow files, which GITHUB_TOKEN may not merge, so they wait for a human (monthly).
 version: 2
 updates:
   - package-ecosystem: docker
@@ -19,8 +20,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '03:00'
     cooldown:
       default-days: 3

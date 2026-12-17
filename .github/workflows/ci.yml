@@ -76,9 +76,11 @@ jobs:
 
   merge:
     needs: smoke
+    # Dependabot's Actions PRs change workflow files, which GITHUB_TOKEN may not merge: those stay manual.
     if: >-
       (github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
-        && github.event.pull_request.user.login == 'dependabot[bot]')
+        && github.event.pull_request.user.login == 'dependabot[bot]'
+        && !startsWith(github.head_ref, 'dependabot/github_actions/'))
       || (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'auto/'))
     runs-on: ubuntu-latest
     permissions:
@@ -90,5 +92,16 @@ jobs:
       BRANCH: ${{ github.head_ref || github.ref_name }}
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      # The upstream sync keeps its merge commit so the next sync stays a clean merge.
-      - run: gh pr merge "$BRANCH" "$([ "$BRANCH" = auto/upstream ] && echo --merge || echo --squash)" --match-head-commit "$SHA"
+      - name: Merge if the tested commit is up to date with main
+        run: |
+          # A merge made with GITHUB_TOKEN starts no CI on main, so merge only what was tested on
+          # top of the current main. A PR that is behind waits: Dependabot is asked to rebase
+          # (which reruns CI), and the auto/* branches are rebuilt from main on the next daily run.
+          behind=$(gh api "repos/$GH_REPO/compare/main...$SHA" --jq .behind_by)
+          if [ "$behind" != 0 ]; then
+            echo "::notice::$BRANCH is $behind commit(s) behind main, so it is not merged now."
+            if [[ "$BRANCH" == dependabot/* ]]; then gh pr comment "$BRANCH" --body '@dependabot rebase'; fi
+            exit 0
+          fi
+          # The upstream sync keeps its merge commit so the next sync stays a clean merge.
+          gh pr merge "$BRANCH" "$([ "$BRANCH" = auto/upstream ] && echo --merge || echo --squash)" --match-head-commit "$SHA"

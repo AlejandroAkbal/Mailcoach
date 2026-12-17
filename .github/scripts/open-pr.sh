@@ -6,6 +6,7 @@
 set -euo pipefail
 branch=$1 title=$2
 
+gh auth setup-git
 remote=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
 if [ -n "$remote" ]; then
   git fetch -q origin "$branch"
@@ -16,7 +17,6 @@ if [ -n "$remote" ]; then
   fi
 fi
 
-gh auth setup-git
 git push -q --force-with-lease="refs/heads/$branch:$remote" origin "HEAD:refs/heads/$branch"
 if [ "$(gh pr list --head "$branch" --state open --json number --jq length)" = 0 ]; then
   gh pr create --base main --head "$branch" --title "$title" \
