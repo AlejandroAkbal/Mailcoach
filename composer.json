@@ -36,7 +36,7 @@
         "laravel/pail": "^1.2.7",
         "laravel/pint": "^1.32.1",
         "laravel/sail": "^1.68",
-        "mockery/mockery": "^1.6.15",
+        "mockery/mockery": "^2",
         "nunomaduro/collision": "^8.9.5",
         "phpunit/phpunit": "^11.5.56"
     },
