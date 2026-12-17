@@ -86,6 +86,7 @@ jobs:
     # One merge at a time, so the up-to-date check below sees any merge that just happened.
     concurrency:
       group: merge-to-main
+      queue: max # keep every waiting merge instead of cancelling all but one
     permissions:
       contents: write
       pull-requests: write
