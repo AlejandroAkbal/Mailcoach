@@ -8,3 +8,19 @@ composer() {
 }
 # Lock-file changes only; the image build installs them.
 opts=(--no-install --no-scripts --no-plugins --no-interaction --no-progress '--ignore-platform-req=ext-*')
+
+# Installs at once, without the cooldown, the fix of every locked package with a security
+# advisory. Run after each `composer update`: the cooldown can otherwise move a package back
+# below a fix released less than 3 days ago. Advisory blocking is off (above) so that such a
+# package does not fail the update itself.
+security_fixes() {
+  local vulnerable
+  composer audit --locked --format=json > "$RUNNER_TEMP/audit.json" || true
+  jq -e .advisories "$RUNNER_TEMP/audit.json" > /dev/null # fail if the audit did not run
+  mapfile -t vulnerable < <(jq -r '.advisories | keys[]' "$RUNNER_TEMP/audit.json")
+  if [ "${#vulnerable[@]}" -gt 0 ]; then
+    echo "Security fixes without the cooldown: ${vulnerable[*]}"
+    composer update "${vulnerable[@]}" --with-dependencies --no-cooldown "${opts[@]}"
+    composer audit --locked || echo '::warning::Advisories remain that have no fixed release yet'
+  fi
+}
