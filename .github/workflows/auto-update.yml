@@ -173,7 +173,7 @@ jobs:
           else
             # 3-day cooldown. The tag is republished at every rebuild, so prefer the newest
             # release tag (8.6-fpm-nginx-alpine-v5.2.7, never republished) that is 3 days old.
-            cutoff=$(date -u -d '3 days ago' +%s)
+            cutoff=$(date -u -d '1 days ago' +%s)
             age='.tag_last_pushed | sub("\\.[0-9]+"; "") | fromdateiso8601'
             curl -fsS "$api?page_size=100&name=$v-$variant-v" > "$RUNNER_TEMP/releases.json"
             digest=$(jq -r --arg re "^${v//./\\.}-$variant-v[0-9.]+\$" --argjson cutoff "$cutoff" \
