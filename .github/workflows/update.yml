@@ -53,7 +53,7 @@ jobs:
               exit 1
             fi
           fi
-          docker run --rm --user root -v "$PWD:/var/www/html" --entrypoint composer \
+          docker run --rm --user root -e COMPOSER_AUTH -v "$PWD:/var/www/html" --entrypoint composer \
             "serversideup/php:$PHP_VERSION-fpm-nginx-alpine" \
             update --no-install --no-scripts --no-plugins --no-interaction --no-progress '--ignore-platform-req=ext-*'
           git diff --quiet composer.lock || echo 'changed=true' >> "$GITHUB_OUTPUT"
