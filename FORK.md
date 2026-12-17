@@ -6,38 +6,44 @@ in files of our own, and list every edit to an upstream file below.
 
 ## How it stays up to date
 
+Nothing floats at build time except npm (below): every update is a pull request, CI tests it,
+and CI merges it when it passes. No human step.
+
 | What | How | When (UTC) |
 |---|---|---|
 | Upstream (`spatie/Mailcoach` main) | `.github/workflows/auto-update.yml`, job `upstream`: merges into `auto/upstream` | daily 02:30 |
-| Composer packages, indirect ones included | same workflow, job `composer`: `composer update` with the 3-day cooldown set in `composer.json`; a package with a security advisory gets its fix at once (`--no-cooldown`) | daily 02:30 |
-| Docker base image (pinned by digest) | Dependabot (`.github/dependabot.yml`), 3-day cooldown | daily 03:00 |
-| GitHub Actions | Dependabot, 3-day cooldown; merged by hand, since `GITHUB_TOKEN` may not merge workflow changes | monthly |
+| Composer packages, indirect ones included | same workflow, job `composer` (`auto/composer-update`): `composer update` with the 3-day cooldown set in `composer.json`; a package with a security advisory gets its fix at once (`--no-cooldown`) | daily 02:30 |
+| Composer majors | job `composer-major` (`auto/composer-major`): raises the constraint in `composer.json` of each direct package with a new major that installs | daily 02:30 |
+| PHP version (8.5 → 8.6 → 9.0) | job `php` (`auto/php`): moves the base image to the newest PHP tag, once that image is 3 days old | daily 02:30 |
+| Base image digest (security rebuilds of the current PHP tag) | Dependabot (`.github/dependabot.yml`), 3-day cooldown | daily 03:00 |
+| GitHub Actions, majors included | Dependabot, 3-day cooldown, one grouped PR | Mondays 03:00 |
 | npm packages (no lock file) | `npm install --before` = 3 days ago, at image build | each build |
 
-Each update arrives as a pull request. `.github/workflows/ci.yml` builds the production image
-from `docker-compose.prod.yml`, boots web, Horizon, MySQL and Redis, runs the post-deployment
-command (which migrates an empty database), requires `/login` 200 and Horizon running, and
-then merges the bot's PR, but only if it is up to date with `main` (otherwise it waits for
-a rebase or the next daily run). A merge to `main` deploys through Coolify's GitHub webhook.
-Majors (Composer constraints, PHP version, Actions majors) stay manual. The Hermes job
-"Mailcoach deploy monitor" alerts on failed deploys, undeployed commits, failed update runs
-and update PRs open for more than 30 hours.
+`.github/workflows/ci.yml` tests each PR merged into `main` as `main` is at that moment: it
+builds the production image from `docker-compose.prod.yml`, boots web, Horizon, MySQL and
+Redis, runs the post-deployment command (which migrates an empty database), and requires
+`/login` 200 and Horizon running. On a bot PR its `merge` job then pushes that exact tested
+merge to `main` with the deploy key `AUTOMERGE_DEPLOY_KEY` (a repository secret for both
+Actions and Dependabot). `GITHUB_TOKEN` cannot do this: it may not change workflow files, and
+its pushes start no CI and no deploy. If `main` moved in the meantime, the PR is tested again.
+A push to `main` deploys through Coolify's GitHub webhook. A failing update never reaches
+`main`: Coolify keeps running the last good image. The Hermes job "Mailcoach deploy monitor"
+alerts on failed deploys, undeployed commits, failed update or bot-PR CI runs, and update PRs
+open for more than 30 hours.
 
-Apart from Dependabot's Actions PRs (always merged by hand), a bot PR that stays open means CI
-failed or the PR fell behind `main`: read its CI run. The usual causes:
+A bot PR that stays open means CI failed: read its CI run. The usual causes:
 
+- **A new PHP version or a Composer major that the app does not support yet:** nothing to do
+  (it is tested again daily and merges when it passes), or fix the code on that branch.
 - **New Mailcoach migrations:** Mailcoach ships schema changes as stubs in
   `vendor/spatie/laravel-mailcoach/database/migrations`, which are not published on update.
-  When they change, CI stops. On the `auto/composer-update` branch, write a migration in
-  `database/migrations` with the schema change (see
-  `2026_09_23_000000_update_mailcoach_tables_to_v10_5.php`), update
-  `.github/mailcoach-migrations.sha256` (`sha256sum *` in that folder), push, and merge the
-  PR by hand once CI passes. The branch is then deleted and updates resume.
+  When they change, CI stops. On the bot branch, write a migration in `database/migrations`
+  with the schema change (see `2026_09_23_000000_update_mailcoach_tables_to_v10_5.php`),
+  update `.github/mailcoach-migrations.sha256` (`sha256sum *` in that folder), push, and merge
+  the PR by hand once CI passes. The branch is then deleted and updates resume.
 - **Upstream conflict:** the `upstream` job fails and names the files. Merge
   `spatie/Mailcoach` main by hand, keeping the edits listed below. If upstream changed
-  `composer.json`, run `composer update` too, so that `composer.lock` matches. If upstream adds
-  workflow files, the bot cannot push them (`GITHUB_TOKEN` may not change workflows): merge
-  by hand, and delete upstream workflows that should not run here.
+  `composer.json`, run `composer update` too, so that `composer.lock` matches.
 
 The workflow never overwrites a human commit on an `auto/*` branch: that update pauses until
 the branch is merged or deleted. Closing a bot PR does not stop an update; to hold a package
@@ -51,6 +57,8 @@ Files only we have:
 - `Dockerfile`, `docker-compose.prod.yml`: the production image and stack Coolify builds.
   `docker-compose.yml` is a Laravel Sail file for local use.
 - `.github/`: CI, auto-update, Dependabot, and the Mailcoach migration checksums.
+- Deploy key "CI automerge" (repository settings) with write access, private half in the
+  `AUTOMERGE_DEPLOY_KEY` secret: used only by the `merge` job of `ci.yml`.
 - `composer.lock`: upstream ignores it because it is a `create-project` template; a deployed
   app needs it so that CI tests exactly what production installs. It is tracked despite the
   upstream `.gitignore` entry, which therefore needs no change.

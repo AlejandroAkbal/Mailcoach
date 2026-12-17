@@ -1,10 +1,14 @@
 # Daily updates, each delivered as a PR that CI merges once the production image builds and
 # boots (see ci.yml). A merge to main deploys through Coolify's webhook.
-#   composer: composer update with the 3-day cooldown from composer.json; packages with a
-#             security advisory get their fix at once. Majors stay manual: composer update
-#             never leaves the version constraints in composer.json.
-#   upstream: merges spatie/Mailcoach main (a merge commit, so later syncs stay trivial).
-# Docker base image and GitHub Actions updates come from Dependabot (.github/dependabot.yml).
+#   composer:       composer update within the constraints, with the 3-day cooldown from
+#                   composer.json; a package with a security advisory gets its fix at once.
+#   composer-major: raises the constraint of each direct package that has a new major and
+#                   installs it (separate PR, so a major that fails CI holds nothing else back).
+#   php:            moves the base image to the newest PHP version (8.5 -> 8.6 -> 9.0).
+#   upstream:       merges spatie/Mailcoach main (a merge commit, so later syncs stay trivial).
+#   retest:         tests open Dependabot PRs again on today's main.
+# The base image's digest (the current PHP tag rebuilt with security fixes) and GitHub Actions
+# come from Dependabot (.github/dependabot.yml).
 name: Auto-update
 
 on:
@@ -15,7 +19,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  actions: write # to start CI on the bot branch
+  actions: write # to start CI on the bot branches
 
 concurrency:
   group: auto-update
@@ -27,6 +31,7 @@ defaults:
 env:
   GH_REPO: ${{ github.repository }} # gh would otherwise target spatie/Mailcoach
   GH_TOKEN: ${{ github.token }}
+  MAIN: main
 
 jobs:
   composer:
@@ -39,16 +44,10 @@ jobs:
           persist-credentials: false
 
       - name: composer update
-        id: update
         env:
           COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
         run: |
-          image=$(sed -n 's/^FROM \(\S*\) AS base$/\1/p' Dockerfile) # production PHP and Composer
-          composer() {
-            docker run --rm -u "$(id -u):$(id -g)" -e COMPOSER_AUTH -e COMPOSER_HOME=/tmp \
-              -e COMPOSER_POLICY_ADVISORIES_BLOCK=0 -v "$PWD:/app" -w /app --entrypoint composer "$image" "$@"
-          }
-          opts=(--no-install --no-scripts --no-plugins --no-interaction --no-progress '--ignore-platform-req=ext-*')
+          . .github/scripts/composer.sh
           # Advisory blocking is off so that a vulnerable package whose fix is still in the
           # cooldown does not fail the run; the next step installs that fix.
           composer update "${opts[@]}"
@@ -60,15 +59,82 @@ jobs:
             composer update "${vulnerable[@]}" --with-dependencies --no-cooldown "${opts[@]}"
           fi
           composer audit --locked || echo '::warning::Advisories remain that have no fixed release yet'
-          git diff --quiet composer.lock || echo 'changed=true' >> "$GITHUB_OUTPUT"
 
       - name: Open the pull request
-        if: steps.update.outputs.changed == 'true'
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -qm 'chore(deps): composer update' composer.lock
           .github/scripts/open-pr.sh auto/composer-update 'chore(deps): composer update'
+
+  composer-major:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Raise constraints to new majors
+        env:
+          COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+        run: |
+          . .github/scripts/composer.sh
+          composer outdated --direct --major-only --locked --format=json --no-interaction \
+            '--ignore-platform-req=ext-*' > "$RUNNER_TEMP/outdated.json"
+          # ^11 for 10.x -> 11.y; ^0.6 for 0.5 -> 0.6
+          mapfile -t majors < <(jq -r '(.locked // .installed // [])[]
+            | (.latest | ltrimstr("v") | split(".")) as $v
+            | "\(.name):^\(if $v[0] == "0" then "0.\($v[1])" else $v[0] end)"' "$RUNNER_TEMP/outdated.json")
+          for spec in "${majors[@]}"; do
+            cp composer.json composer.lock "$RUNNER_TEMP/"
+            if composer require --no-update "${opts[@]}" "$spec" &&
+               composer update "${spec%%:*}" --with-all-dependencies "${opts[@]}"; then
+              echo "Raised $spec"
+            else
+              cp "$RUNNER_TEMP/composer.json" "$RUNNER_TEMP/composer.lock" .
+              echo "::warning::$spec cannot be installed yet: another package's constraint, or the 3-day cooldown"
+            fi
+          done
+
+      - name: Open the pull request
+        run: |
+          .github/scripts/open-pr.sh auto/composer-major 'chore(deps): composer major updates'
+
+  php:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Move the base image to the newest PHP version
+        run: |
+          # Dependabot keeps the digest of the current tag fresh; this job moves the tag itself
+          # (8.5 -> 8.6 -> 9.0) in its own PR, so a PHP version that fails CI holds nothing else back.
+          from=$(sed -n 's/^FROM \(\S*\) AS base$/\1/p' Dockerfile) # serversideup/php:8.5-fpm-nginx-alpine@sha256:...
+          repo=${from%%:*} tag=${from#*:} tag=${tag%%@*}
+          current=${tag%%-*} variant=${tag#*-}
+          hub() { curl -fsS "https://hub.docker.com/v2/repositories/$repo/tags/$1-$variant" > "$RUNNER_TEMP/tag.json" 2> /dev/null; }
+          v=$current
+          while :; do
+            major=${v%%.*} minor=${v#*.}
+            if hub "$major.$((minor + 1))"; then v=$major.$((minor + 1))
+            elif hub "$((major + 1)).0"; then v=$((major + 1)).0
+            else break; fi
+          done
+          if [ "$v" = "$current" ]; then
+            echo "PHP $current is the newest"
+          else
+            hub "$v"
+            digest=$(jq -r .digest "$RUNNER_TEMP/tag.json") pushed=$(jq -r .tag_last_pushed "$RUNNER_TEMP/tag.json")
+            [[ $digest == sha256:* ]] || { echo "::error::No digest for $v-$variant"; exit 1; }
+            if [ "$(date -d "$pushed" +%s)" -gt "$(date -d '3 days ago' +%s)" ]; then
+              echo "PHP $v: image pushed $pushed, within the 3-day cooldown"; exit 0
+            fi
+            sed -i "s|^FROM $from AS base\$|FROM $repo:$v-$variant@$digest AS base|" Dockerfile
+          fi
+          .github/scripts/open-pr.sh auto/php "chore(docker): move the base image to PHP $v"
 
   upstream:
     if: github.ref == 'refs/heads/main'
@@ -81,7 +147,6 @@ jobs:
           persist-credentials: false
 
       - name: Merge spatie/Mailcoach main
-        id: merge
         run: |
           git fetch -q https://github.com/spatie/Mailcoach.git main
           if git merge-base --is-ancestor FETCH_HEAD HEAD; then
@@ -93,9 +158,18 @@ jobs:
             echo "::error::Upstream conflicts with our changes in: $(git diff --name-only --diff-filter=U | xargs). Merge by hand (see FORK.md)."
             exit 1
           fi
-          echo 'changed=true' >> "$GITHUB_OUTPUT"
 
       - name: Open the pull request
-        if: steps.merge.outputs.changed == 'true'
         run: |
           .github/scripts/open-pr.sh auto/upstream 'chore(upstream): merge spatie/Mailcoach main'
+
+  retest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test open Dependabot PRs on today's main
+        run: |
+          gh api "repos/$GH_REPO/pulls?base=$MAIN&state=open" --paginate \
+            --jq '.[] | select(.user.login == "dependabot[bot]") | .head.ref' |
+            while read -r branch; do gh workflow run ci.yml --ref "$branch"; done

@@ -1,7 +1,7 @@
 # https://serversideup.net/open-source/docker-php/docs/getting-started/installation
-# Pinned by digest because the tag is republished in place: the 2026-12-15 rebuild broke
-# `install-php-extensions bcmath`. This digest is v5.2.5 (Alpine 3.24, 2026-12-09).
-# Dependabot proposes new digests, and CI must pass before one is merged.
+# Pinned by digest because the tag is republished in place (the 2026-12-15 rebuild broke
+# `install-php-extensions bcmath`). Nothing floats: Dependabot proposes each new digest, the
+# Auto-update workflow each new PHP version, and CI merges them once the image builds and boots.
 FROM serversideup/php:8.5-fpm-nginx-alpine@sha256:e5bd5da2bcca2977d98ae2b2a445ec0b296711bb6988676fda70ac702bee9919 AS base
 
 ENV PHP_OPCACHE_ENABLE=1

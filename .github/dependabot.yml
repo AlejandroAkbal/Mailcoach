@@ -1,8 +1,10 @@
-# The Docker base image (pinned by digest in the Dockerfile) and GitHub Actions.
-# Composer packages are updated by .github/workflows/auto-update.yml instead: Dependabot
-# does not update Composer's indirect packages (Livewire comes in through Mailcoach).
-# CI merges the base-image PRs once the production image builds and boots. Actions PRs
-# change workflow files, which GITHUB_TOKEN may not merge, so they wait for a human (monthly).
+# The Docker base image's digest and GitHub Actions (majors included). The current PHP tag is
+# rebuilt with security fixes under the same name, so Dependabot follows its digest; moving to
+# a new PHP version is the job `php` of .github/workflows/auto-update.yml, in a separate PR so
+# that a PHP version that fails CI never holds back these rebuilds. Composer packages are
+# updated by the same workflow: Dependabot does not update indirect ones (e.g. Livewire).
+# CI merges each PR once the production image builds and boots (ci.yml, job merge).
+# Security updates skip the cooldown.
 version: 2
 updates:
   - package-ecosystem: docker
@@ -13,17 +15,18 @@ updates:
     cooldown:
       default-days: 3
     ignore:
-      # New digests of the same tag only; moving to another PHP version stays manual.
+      # Same tag, new digest only: the PHP version moves through auto-update.yml (job php).
       - dependency-name: '*'
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+      day: monday
       time: '03:00'
     cooldown:
       default-days: 3
-    ignore:
-      - dependency-name: '*'
-        update-types: ['version-update:semver-major']
+    groups:
+      actions:
+        patterns: ['*']
