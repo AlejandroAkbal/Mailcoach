@@ -23,7 +23,8 @@ Majors (Composer constraints, PHP version, Actions majors) stay manual. The Herm
 "Mailcoach deploy monitor" alerts on failed deploys, undeployed commits, failed update runs
 and update PRs open for more than 30 hours.
 
-A PR that stays open means CI failed: read its CI run. The usual causes:
+Apart from Dependabot's Actions PRs (always merged by hand), a bot PR that stays open means CI
+failed or the PR fell behind `main`: read its CI run. The usual causes:
 
 - **New Mailcoach migrations:** Mailcoach ships schema changes as stubs in
   `vendor/spatie/laravel-mailcoach/database/migrations`, which are not published on update.

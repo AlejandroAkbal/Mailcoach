@@ -83,6 +83,9 @@ jobs:
         && !startsWith(github.head_ref, 'dependabot/github_actions/'))
       || (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'auto/'))
     runs-on: ubuntu-latest
+    # One merge at a time, so the up-to-date check below sees any merge that just happened.
+    concurrency:
+      group: merge-to-main
     permissions:
       contents: write
       pull-requests: write
