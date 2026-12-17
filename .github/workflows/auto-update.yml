@@ -53,25 +53,13 @@ jobs:
           DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
         run: |
           . .github/scripts/composer.sh
-          security_fixes() {
-            composer audit --locked --format=json > "$RUNNER_TEMP/audit.json" || true
-            jq -e .advisories "$RUNNER_TEMP/audit.json" > /dev/null # fail if the audit did not run
-            mapfile -t vulnerable < <(jq -r '.advisories | keys[]' "$RUNNER_TEMP/audit.json")
-            if [ "${#vulnerable[@]}" -gt 0 ]; then
-              echo "Security fixes without the cooldown: ${vulnerable[*]}"
-              composer update "${vulnerable[@]}" --with-dependencies --no-cooldown "${opts[@]}"
-            fi
-          }
           failed=0
           # Security fixes alone first, so that a failing routine update cannot hold them back.
           security_fixes
           .github/scripts/open-pr.sh auto/composer-security 'chore(deps): composer security fixes' || failed=1
           git reset -q --hard "$GITHUB_SHA"
-          # Advisory blocking is off (composer.sh) so that a vulnerable package whose fix is still
-          # in the cooldown does not fail the update; security_fixes then installs that fix.
           composer update "${opts[@]}"
           security_fixes
-          composer audit --locked || echo '::warning::Advisories remain that have no fixed release yet'
           .github/scripts/open-pr.sh auto/composer-update 'chore(deps): composer update' || failed=1
           exit "$failed"
 
@@ -104,7 +92,7 @@ jobs:
               if jq -e --arg n "${spec%%:*}" '.["require-dev"] // {} | has($n)' composer.json > /dev/null; then dev=(--dev); fi
               composer require --no-update "${dev[@]}" "${opts[@]}" "$spec" || return 1
             done
-            composer update "${@%%:*}" --with-all-dependencies "${opts[@]}"
+            composer update "${@%%:*}" --with-all-dependencies "${opts[@]}" && security_fixes
           }
           failed=0 stuck=()
           for spec in "${majors[@]}"; do
@@ -217,6 +205,7 @@ jobs:
             if ! git diff --quiet HEAD^1 HEAD -- composer.json; then # keep composer.lock in step
               . .github/scripts/composer.sh
               composer update "${opts[@]}"
+              security_fixes
               git commit -qm 'chore(deps): composer update for upstream composer.json changes' composer.lock
             fi
           fi

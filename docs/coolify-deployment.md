@@ -109,7 +109,7 @@ In Coolify, go to your Application → **Scheduled Tasks** → **Add Task**:
 * **Container:** `laravel`
 
 ### Step 5: Deploy & Create Admin User
-1. Click **Deploy** in Coolify.
+1. In the Application's **General** settings, set **Post-deployment command** to `/usr/bin/composer run-script postdeploy` in container `laravel` (it migrates the database), then click **Deploy** in Coolify.
 2. Once healthy, open the terminal in the `laravel` container (or run via Coolify's Execute Command tool):
 ```bash
 php artisan mailcoach:make-user
@@ -137,5 +137,5 @@ During deployment, Coolify runs `composer run-script postdeploy` (`php artisan o
 
 ## 📄 License
 
-- This Docker & Coolify configuration template is open-source under the [MIT License](LICENSE).
+- This Docker & Coolify configuration template is open-source under the MIT License.
 - **Mailcoach Self-Hosted** is proprietary commercial software developed by [Spatie](https://spatie.be). You must purchase a valid license from [spatie.be/products/mailcoach](https://spatie.be/products/mailcoach) to use it.
