@@ -1,0 +1,88 @@
+# Daily `composer update`, tested and then merged; also the check on pull requests.
+# composer.json holds the 3-day release cooldown. Majors stay manual because
+# `composer update` never leaves the version constraints in composer.json.
+# Needs the Actions secret COMPOSER_AUTH (same JSON as Coolify's build variable).
+name: Update
+
+on:
+  pull_request:
+  schedule:
+    - cron: '30 2 * * *' # UTC; the deploy that follows lands in a quiet slot on the server
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-${{ github.ref }}
+
+env:
+  COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+  PHP_VERSION: '8.5' # keep equal to PHP_VERSION in Coolify
+  COMPOSE_FILE: docker-compose.prod.yml:.github/compose.ci.yml
+  DB_PASSWORD: ci
+  APP_URL: http://localhost:8080
+  BRANCH: auto/composer-update
+  GH_REPO: ${{ github.repository }} # gh would otherwise target the upstream of this fork
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # the Dockerfile copies .git into the image
+
+      - name: Check the Composer token
+        run: test -n "$COMPOSER_AUTH" || { echo '::error::Actions secret COMPOSER_AUTH is not set'; exit 1; }
+
+      - name: Update composer.lock
+        id: update
+        if: github.event_name != 'pull_request'
+        run: |
+          if git fetch -q --depth=1 origin "$BRANCH" 2>/dev/null &&
+             [ "$(git log -1 --format=%an FETCH_HEAD)" != 'github-actions[bot]' ]; then
+            echo "::error::$BRANCH has manual commits. Merge or delete it to resume updates."
+            exit 1
+          fi
+          docker run --rm --user root -v "$PWD:/var/www/html" --entrypoint composer \
+            "serversideup/php:$PHP_VERSION-fpm-nginx-alpine" \
+            update --no-install --no-scripts --no-plugins --no-interaction --no-progress '--ignore-platform-req=ext-*'
+          git diff --quiet composer.lock || echo 'changed=true' >> "$GITHUB_OUTPUT"
+
+      # Opened before the tests, so a failing update stays visible as a PR.
+      - name: Open or refresh the pull request
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -qC "$BRANCH"
+          git commit -qm 'chore(deps): composer update' composer.lock
+          gh auth setup-git
+          git push -qf origin "$BRANCH"
+          test "$(gh pr list --head "$BRANCH" --json number --jq length)" != 0 ||
+            gh pr create --base main --head "$BRANCH" --title 'chore(deps): composer update' \
+              --body 'Automatic update. It merges itself once the build and smoke test pass.'
+
+      - name: Build and smoke test
+        if: github.event_name == 'pull_request' || steps.update.outputs.changed == 'true'
+        run: |
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+          docker compose build laravel
+          docker compose up -d --no-build --wait --wait-timeout 300
+          docker compose exec -T laravel composer run-script postdeploy
+          docker compose exec -T laravel curl -fsS -o /dev/null http://localhost:8080/login
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --tail=100
+
+      - name: Merge
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr merge "$BRANCH" --squash --delete-branch --match-head-commit "$(git rev-parse HEAD)"

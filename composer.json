@@ -9,7 +9,8 @@
     "repositories": [
         {
             "type": "composer",
-            "url": "https://satis.spatie.be"
+            "url": "https://satis.spatie.be",
+            "require-published-time": false
         }
     ],
     "require": {
@@ -74,7 +75,6 @@
         ],
         "postdeploy": [
             "@php artisan optimize",
-
             "@php artisan migrate --force --isolated"
         ]
     },
@@ -89,8 +89,13 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true
+        },
+        "policy": {
+            "cooldown": {
+                "period": "3 days"
+            }
         }
     },
-    "minimum-stability": "dev",
+    "minimum-stability": "stable",
     "prefer-stable": true
 }

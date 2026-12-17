@@ -121,39 +121,25 @@ php artisan mailcoach:make-user
 
 ## 🔄 Maintenance & Updating
 
-Spatie maintains Mailcoach through private Satis package releases (`spatie/laravel-mailcoach`), rather than frequent commits to the starter template.
+[`.github/workflows/update.yml`](.github/workflows/update.yml) runs `composer update` every day, builds the image, boots it with MySQL and Redis, migrates and loads `/login`, then merges the new `composer.lock`. A version is only picked up once it is **3 days old**, security fixes included (`config.policy.cooldown` in `composer.json`).
 
-To update your Mailcoach deployment to the latest upstream release:
+Setup, once per fork:
 
-```shell
-# 1. Update composer dependencies to latest Spatie release
-docker run --rm \
-  -u "$(id -u):$(id -g)" \
-  -v "$(pwd):/var/www/html" \
-  -w /var/www/html \
-  laravelsail/php83-composer:latest \
-  composer update spatie/laravel-mailcoach -W
+1. **Settings → Secrets and variables → Actions:** add `COMPOSER_AUTH`, the same JSON as the Coolify build variable.
+2. **Settings → Actions → General:** tick *Allow GitHub Actions to create and approve pull requests*.
+3. **Actions tab:** enable workflows (forks start with scheduled workflows disabled).
 
-# 2. Bump composer constraints
-docker run --rm \
-  -u "$(id -u):$(id -g)" \
-  -v "$(pwd):/var/www/html" \
-  -w /var/www/html \
-  laravelsail/php83-composer:latest \
-  composer bump
+What still needs a person (the workflow run fails and, after an update, its pull request stays open):
 
-# 3. Commit and push to trigger Coolify automatic deployment
-git add composer.json
-git commit -m "chore: upgrade Mailcoach to latest release"
-git push origin main
-```
+- **New major versions:** raise the constraint in `composer.json`. They are never picked up automatically.
+- **New Mailcoach migrations:** the image build stops. Add the migration to `database/migrations`, then update `database/mailcoach-migrations.sha256`.
+- **An advisory whose fix is younger than 3 days, or has no fix:** Composer refuses to resolve. It clears itself once the fix is 3 days old. To take a fix sooner, list the package under `config.policy.cooldown.ignore` in `composer.json`.
 
-During deployment, Coolify automatically runs:
+During deployment, Coolify runs:
 ```bash
 php artisan optimize
 php artisan migrate --force --isolated
 ```
-*Note: You do **not** need to manually diff or republish migrations for routine package updates. Spatie tracks applied schema migrations in the `migrations` table, and Laravel executes any newly added migrations idempotently.*
 
 ---
 

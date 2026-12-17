@@ -45,11 +45,17 @@ RUN install-php-extensions \
 
 # TODO: Restore imagick version when imagick supports PHP 8.3 officially
 
-RUN npm install -g --no-audit svgo
+RUN npm install -g --no-audit --before="$(date -u -d "@$(($(date +%s) - 259200))" +%Y-%m-%dT%H:%M:%SZ)" svgo
 
 USER www-data
 
 RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+
+# Mailcoach ships schema changes as migrations that must be published by hand, so halt
+# if they differ from the set database/migrations was written for.
+# After adding the migration, update database/mailcoach-migrations.sha256.
+RUN cd vendor/spatie/laravel-mailcoach/database/migrations && \
+    sha256sum * | diff /var/www/html/database/mailcoach-migrations.sha256 -
 
 # Spatie Mailcoach CalculateTransactionalStatisticsJob bug workaround:
 # In CalculateTransactionalStatisticsJob, contentItem is eager-loaded selecting only:
@@ -64,7 +70,8 @@ RUN sed -i 's/contentItem:id,model_id/contentItem:id,uuid,model_id/' vendor/spat
 
 ##############################################################################
 
-RUN npm install --include=dev --no-audit && \
+# No npm lock file, so the 3-day release age is applied at resolve time.
+RUN npm install --include=dev --no-audit --before="$(date -u -d "@$(($(date +%s) - 259200))" +%Y-%m-%dT%H:%M:%SZ)" && \
     # Laravel medialibrary requirements
     npm cache clean --force
 
