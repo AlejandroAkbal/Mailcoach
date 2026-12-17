@@ -21,24 +21,24 @@
         "ext-imagick": "*",
         "ext-intl": "*",
         "ext-redis": "*",
+        "fakerphp/faker": "^2",
         "guzzlehttp/guzzle": "^7.15.5",
         "laravel/framework": "^12.69.2",
         "laravel/horizon": "^5.50.0",
         "laravel/sanctum": "^4.3.3",
-        "laravel/tinker": "^2.11.1",
+        "laravel/tinker": "^3",
         "laravel/ui": "^4.6.3",
+        "mockery/mockery": "^2",
         "nunomaduro/essentials": "^1.2.0",
-        "spatie/laravel-mailcoach": "^10.5.3",
+        "phpunit/phpunit": "^13",
+        "spatie/laravel-mailcoach": "^11",
         "spatie/laravel-welcome-notification": "^2.5.0"
     },
     "require-dev": {
-        "fakerphp/faker": "^1.24.1",
         "laravel/pail": "^1.2.7",
         "laravel/pint": "^1.32.1",
         "laravel/sail": "^1.68",
-        "mockery/mockery": "^1.6.15",
-        "nunomaduro/collision": "^8.9.5",
-        "phpunit/phpunit": "^11.5.56"
+        "nunomaduro/collision": "^8.9.5"
     },
     "autoload": {
         "psr-4": {
