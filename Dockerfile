@@ -39,7 +39,9 @@ RUN install-php-extensions \
 
 # TODO: Restore imagick version when imagick supports PHP 8.3 officially
 
-RUN npm install -g --no-audit svgo
+# There is no npm lock file, so the 3-day release age is applied when npm resolves.
+ARG NPM_BEFORE_SECONDS=259200
+RUN npm install -g --no-audit --before="$(date -u -d "@$(($(date +%s) - NPM_BEFORE_SECONDS))" +%Y-%m-%dT%H:%M:%SZ)" svgo
 
 USER www-data
 
@@ -58,7 +60,7 @@ RUN sed -i 's/contentItem:id,model_id/contentItem:id,uuid,model_id/' vendor/spat
 
 ##############################################################################
 
-RUN npm install --include=dev --no-audit && \
+RUN npm install --include=dev --no-audit --before="$(date -u -d "@$(($(date +%s) - NPM_BEFORE_SECONDS))" +%Y-%m-%dT%H:%M:%SZ)" && \
     # Laravel medialibrary requirements
     npm cache clean --force
 

@@ -1,0 +1,29 @@
+# The Docker base image (pinned by digest in the Dockerfile) and GitHub Actions.
+# Composer packages are updated by .github/workflows/auto-update.yml instead: Dependabot
+# does not update Composer's indirect packages (Livewire comes in through Mailcoach).
+# CI merges Dependabot PRs once the production image builds and boots.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+      time: '03:00' # UTC; checked against the fleet schedule for hetzner-de-1
+    cooldown:
+      default-days: 3
+    ignore:
+      # New digests of the same tag only; moving to another PHP version stays manual.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '03:00'
+    cooldown:
+      default-days: 3
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']

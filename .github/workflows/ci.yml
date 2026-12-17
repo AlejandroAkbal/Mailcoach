@@ -1,13 +1,15 @@
 # Builds the production image the way Coolify does (docker-compose.prod.yml), boots web,
 # Horizon, MySQL and Redis, runs Coolify's post-deployment command (which migrates the
 # empty database), then requires /login to answer 200 and Horizon to be running.
+# When it passes on a bot PR (Dependabot, or the auto/* branches of auto-update.yml),
+# it merges that PR.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
+  workflow_dispatch: # auto-update.yml starts CI this way on its branches
 
 permissions:
   contents: read
@@ -15,6 +17,10 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # adds pipefail
 
 jobs:
   smoke:
@@ -41,6 +47,17 @@ jobs:
           echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
           APP_KEY=$(tail -1 "$GITHUB_ENV" | cut -d= -f2-) docker compose up -d --no-build --wait --wait-timeout 300
 
+      - name: composer.lock matches composer.json
+        run: docker compose exec -T laravel composer validate --no-check-publish
+
+      - name: Every Mailcoach migration is published
+        run: |
+          docker compose exec -T laravel sh -c 'cd vendor/spatie/laravel-mailcoach/database/migrations && sha256sum *' |
+            diff .github/mailcoach-migrations.sha256 - || {
+              echo '::error::The Mailcoach package changed its migrations. Add a migration under database/migrations with the schema change (see FORK.md), then update .github/mailcoach-migrations.sha256.'
+              exit 1
+            }
+
       - name: Post-deployment command (as Coolify runs it)
         run: docker compose exec -T laravel /usr/bin/composer run-script postdeploy
 
@@ -56,3 +73,22 @@ jobs:
       - name: Container logs
         if: failure()
         run: docker compose logs --tail=150
+
+  merge:
+    needs: smoke
+    if: >-
+      (github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+        && github.event.pull_request.user.login == 'dependabot[bot]')
+      || (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'auto/'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      # The upstream sync keeps its merge commit so the next sync stays a clean merge.
+      - run: gh pr merge "$BRANCH" "$([ "$BRANCH" = auto/upstream ] && echo --merge || echo --squash)" --match-head-commit "$SHA"

@@ -1,0 +1,101 @@
+# Daily updates, each delivered as a PR that CI merges once the production image builds and
+# boots (see ci.yml). A merge to main deploys through Coolify's webhook.
+#   composer: composer update with the 3-day cooldown from composer.json; packages with a
+#             security advisory get their fix at once. Majors stay manual: composer update
+#             never leaves the version constraints in composer.json.
+#   upstream: merges spatie/Mailcoach main (a merge commit, so later syncs stay trivial).
+# Docker base image and GitHub Actions updates come from Dependabot (.github/dependabot.yml).
+name: Auto-update
+
+on:
+  schedule:
+    - cron: '30 2 * * *' # UTC; checked against the fleet schedule for hetzner-de-1
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write # to start CI on the bot branch
+
+concurrency:
+  group: auto-update
+
+defaults:
+  run:
+    shell: bash # adds pipefail
+
+env:
+  GH_REPO: ${{ github.repository }} # gh would otherwise target spatie/Mailcoach
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  composer:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: composer update
+        id: update
+        env:
+          COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+        run: |
+          image=$(sed -n 's/^FROM \(\S*\) AS base$/\1/p' Dockerfile) # production PHP and Composer
+          composer() {
+            docker run --rm -u "$(id -u):$(id -g)" -e COMPOSER_AUTH -e COMPOSER_HOME=/tmp \
+              -e COMPOSER_POLICY_ADVISORIES_BLOCK=0 -v "$PWD:/app" -w /app --entrypoint composer "$image" "$@"
+          }
+          opts=(--no-install --no-scripts --no-plugins --no-interaction --no-progress '--ignore-platform-req=ext-*')
+          # Advisory blocking is off so that a vulnerable package whose fix is still in the
+          # cooldown does not fail the run; the next step installs that fix.
+          composer update "${opts[@]}"
+          composer audit --locked --format=json > "$RUNNER_TEMP/audit.json" || true
+          jq -e .advisories "$RUNNER_TEMP/audit.json" > /dev/null # fail if the audit did not run
+          mapfile -t vulnerable < <(jq -r '.advisories | keys[]' "$RUNNER_TEMP/audit.json")
+          if [ "${#vulnerable[@]}" -gt 0 ]; then
+            echo "Security fixes without the cooldown: ${vulnerable[*]}"
+            composer update "${vulnerable[@]}" --with-dependencies --no-cooldown "${opts[@]}"
+          fi
+          composer audit --locked || echo '::warning::Advisories remain that have no fixed release yet'
+          git diff --quiet composer.lock || echo 'changed=true' >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qm 'chore(deps): composer update' composer.lock
+          .github/scripts/open-pr.sh auto/composer-update 'chore(deps): composer update'
+
+  upstream:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge spatie/Mailcoach main
+        id: merge
+        run: |
+          git fetch -q https://github.com/spatie/Mailcoach.git main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo 'Already up to date with upstream'; exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git merge --no-ff --no-edit -m "Merge spatie/Mailcoach main ($(git rev-parse --short FETCH_HEAD))" FETCH_HEAD; then
+            echo "::error::Upstream conflicts with our changes in: $(git diff --name-only --diff-filter=U | xargs). Merge by hand (see FORK.md)."
+            exit 1
+          fi
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        if: steps.merge.outputs.changed == 'true'
+        run: |
+          .github/scripts/open-pr.sh auto/upstream 'chore(upstream): merge spatie/Mailcoach main'
