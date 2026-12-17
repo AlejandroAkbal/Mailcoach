@@ -3,7 +3,7 @@
 #   composer:       composer update within the constraints, with the 3-day cooldown from
 #                   composer.json; a package with a security advisory gets its fix at once.
 #   composer-major: raises the constraint of each direct package that has a new major and
-#                   installs it (separate PR, so a major that fails CI holds nothing else back).
+#                   installs it, one PR per package, so a major that fails CI holds nothing back.
 #   php:            moves the base image to the newest PHP version (8.5 -> 8.6 -> 9.0).
 #   upstream:       merges spatie/Mailcoach main (a merge commit, so later syncs stay trivial).
 #   retest:         tests open Dependabot PRs again on today's main.
@@ -73,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Raise constraints to new majors
+      - name: Raise constraints to new majors, one PR each
         env:
           COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
         run: |
@@ -84,20 +84,28 @@ jobs:
           mapfile -t majors < <(jq -r '(.locked // .installed // [])[]
             | (.latest | ltrimstr("v") | split(".")) as $v
             | "\(.name):^\(if $v[0] == "0" then "0.\($v[1])" else $v[0] end)"' "$RUNNER_TEMP/outdated.json")
+          branches=()
           for spec in "${majors[@]}"; do
-            cp composer.json composer.lock "$RUNNER_TEMP/"
-            if composer require --no-update "${opts[@]}" "$spec" &&
-               composer update "${spec%%:*}" --with-all-dependencies "${opts[@]}"; then
-              echo "Raised $spec"
+            name=${spec%%:*} branch=auto/major/${spec%%:*}
+            dev=() # keep a require-dev package in require-dev
+            if jq -e --arg n "$name" '.["require-dev"] // {} | has($n)' composer.json > /dev/null; then dev=(--dev); fi
+            if composer require --no-update "${dev[@]}" "${opts[@]}" "$spec" &&
+               composer update "$name" --with-all-dependencies "${opts[@]}"; then
+              branches+=("$branch")
+              .github/scripts/open-pr.sh "$branch" "chore(deps): $name ${spec#*:}"
             else
-              cp "$RUNNER_TEMP/composer.json" "$RUNNER_TEMP/composer.lock" .
               echo "::warning::$spec cannot be installed yet: another package's constraint, or the 3-day cooldown"
             fi
+            git reset -q --hard "$GITHUB_SHA"
           done
-
-      - name: Open the pull request
-        run: |
-          .github/scripts/open-pr.sh auto/composer-major 'chore(deps): composer major updates'
+          # A major PR whose package main has since caught up with is closed.
+          gh pr list --base "$MAIN" --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("auto/major/")) | "\(.number) \(.headRefName)"' |
+            while read -r number branch; do
+              if [[ " ${branches[*]} " != *" $branch "* ]] && ! grep -qF "\"${branch#auto/major/}\"" "$RUNNER_TEMP/outdated.json"; then
+                gh pr close "$number" --comment "$MAIN already has this major."
+              fi
+            done
 
   php:
     if: github.ref == 'refs/heads/main'

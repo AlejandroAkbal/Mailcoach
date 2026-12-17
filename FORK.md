@@ -13,7 +13,7 @@ and CI merges it when it passes. No human step.
 |---|---|---|
 | Upstream (`spatie/Mailcoach` main) | `.github/workflows/auto-update.yml`, job `upstream`: merges into `auto/upstream` | daily 02:30 |
 | Composer packages, indirect ones included | same workflow, job `composer` (`auto/composer-update`): `composer update` with the 3-day cooldown set in `composer.json`; a package with a security advisory gets its fix at once (`--no-cooldown`) | daily 02:30 |
-| Composer majors | job `composer-major` (`auto/composer-major`): raises the constraint in `composer.json` of each direct package with a new major that installs | daily 02:30 |
+| Composer majors | job `composer-major` (`auto/major/<package>`, one PR per package): raises the constraint in `composer.json` of each direct package with a new major that installs | daily 02:30 |
 | PHP version (8.5 → 8.6 → 9.0) | job `php` (`auto/php`): moves the base image to the newest PHP tag, once that image is 3 days old | daily 02:30 |
 | Base image digest (security rebuilds of the current PHP tag) | Dependabot (`.github/dependabot.yml`), 3-day cooldown | daily 03:00 |
 | GitHub Actions, majors included | Dependabot, 3-day cooldown, one grouped PR | Mondays 03:00 |
