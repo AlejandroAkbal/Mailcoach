@@ -1,7 +1,5 @@
 ARG PHP_VERSION=8
-ARG NODE_VERSION=22
 
-FROM node:${NODE_VERSION}-alpine AS node
 # https://serversideup.net/open-source/docker-php/docs/getting-started/installation
 FROM serversideup/php:${PHP_VERSION}-fpm-nginx-alpine AS base
 
@@ -10,13 +8,6 @@ ENV HEALTHCHECK_PATH=/up
 
 ARG COMPOSER_AUTH
 ENV COMPOSER_AUTH="${COMPOSER_AUTH}"
-
-##############################################################################
-
-COPY --from=node /usr/lib /usr/lib
-COPY --from=node /usr/local/lib /usr/local/lib
-COPY --from=node /usr/local/include /usr/local/include
-COPY --from=node /usr/local/bin /usr/local/bin
 
 ##############################################################################
 
@@ -35,7 +26,9 @@ RUN chown -R www-data:www-data storage && \
 USER root
 
 # Laravel medialibrary requirements - https://spatie.be/docs/laravel-medialibrary/v11/installation-setup#content-setting-up-optimization-tools
-RUN docker-php-serversideup-dep-install-alpine "ffmpeg jpegoptim optipng pngquant gifsicle libavif"
+# Node comes from the base image's own Alpine: copying it from a node image breaks apk
+# as soon as the two images are on different Alpine releases.
+RUN docker-php-serversideup-dep-install-alpine "ffmpeg jpegoptim optipng pngquant gifsicle libavif nodejs npm"
 
 RUN install-php-extensions \
     # Laravel requirements
