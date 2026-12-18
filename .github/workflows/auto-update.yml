@@ -14,7 +14,7 @@ name: Auto-update
 
 on:
   schedule:
-    - cron: '30 2 * * *' # UTC; checked against the fleet schedule for hetzner-de-1
+    - cron: '30 2 * * *' # UTC
   workflow_dispatch:
 
 permissions:

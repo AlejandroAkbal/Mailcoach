@@ -11,7 +11,7 @@ updates:
     directory: /
     schedule:
       interval: daily
-      time: '03:00' # UTC; checked against the fleet schedule for hetzner-de-1
+      time: '03:00' # UTC
     cooldown:
       default-days: 3
     ignore:

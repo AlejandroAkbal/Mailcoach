@@ -1,6 +1,6 @@
 # Fork notes
 
-This is `spatie/Mailcoach`, deployed by Coolify (app `rockcso`) at https://mailcoach.akbal.dev.
+This is `spatie/Mailcoach`, deployed with Coolify (see `docs/coolify-deployment.md`).
 Keep upstream files as they are, so that syncing upstream stays a clean merge. Put our changes
 in files of our own, and list every edit to an upstream file below.
 
@@ -31,7 +31,7 @@ pushes start no CI. If `main` moved in the meantime, the PR is tested again, and
 merge Auto-update rebuilds the other bot branches on the new `main`. A bot branch with a human
 commit is never merged automatically.
 A push to `main` deploys through Coolify's GitHub webhook. A failing update never reaches
-`main`: Coolify keeps running the last good image. The Hermes job "Mailcoach deploy monitor"
+`main`: Coolify keeps running the last good image. An external deploy monitor
 alerts on failed deploys, undeployed commits, failed update or bot-PR CI runs, and update PRs
 open for more than 30 hours.
 
