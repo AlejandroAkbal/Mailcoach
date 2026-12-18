@@ -14,7 +14,7 @@ window, below) are resolved afresh, so Coolify's build can differ slightly from 
 |---|---|---|
 | Upstream (`spatie/Mailcoach` main) | `.github/workflows/auto-update.yml`, job `upstream`: merges into `auto/upstream` | daily 02:30 |
 | Composer packages, indirect ones included | same workflow, job `composer` (`auto/composer-update`): `composer update` with the 3-day cooldown set in `composer.json`; a package with a security advisory gets its fix at once (`--no-cooldown`), also in its own PR (`auto/composer-security`) | daily 02:30 |
-| Composer majors | job `composer-major` (`auto/major/<package>`, one PR per package): raises the constraint in `composer.json` of each direct package with a new major that installs | daily 02:30 |
+| Composer majors | job `composer-major` (`auto/major/<package>`, one PR per package): raises the constraint in `composer.json` of each direct package with a new stable major at least 3 days old that installs | daily 02:30 |
 | PHP version (8.5 → 8.6 → 9.0) | job `php` (`auto/php`): moves the base image to the newest PHP tag, using a release image (`…-v5.x.y`) at least 3 days old | daily 02:30 |
 | Base image digest (security rebuilds of the current PHP tag) | Dependabot (`.github/dependabot.yml`), 3-day cooldown | daily 03:00 |
 | GitHub Actions, majors included | Dependabot, 3-day cooldown, one grouped PR | Mondays 03:00 |
@@ -29,7 +29,8 @@ Actions and Dependabot), which also pushes the bot branches. `GITHUB_TOKEN` cann
 may not push workflow changes (Actions updates, or a bot branch rebuilt after one), and its
 pushes start no CI. If `main` moved in the meantime, the PR is tested again, and after each
 merge Auto-update rebuilds the other bot branches on the new `main`. A bot branch with a human
-commit is never merged automatically.
+commit is never merged automatically, except automated migration-fix commits on `auto/*`
+branches that only touch `database/migrations/` and `.github/mailcoach-migrations.sha256`.
 A push to `main` deploys through Coolify's GitHub webhook. A failing update never reaches
 `main`: Coolify keeps running the last good image. An external deploy monitor
 alerts on failed deploys, undeployed commits, failed update or bot-PR CI runs, and update PRs
@@ -45,10 +46,15 @@ A bot PR that stays open means CI failed: read its CI run. The usual causes:
   install at all only shows as a warning in the Auto-update run.
 - **New Mailcoach migrations:** Mailcoach ships schema changes as stubs in
   `vendor/spatie/laravel-mailcoach/database/migrations`, which are not published on update.
-  When they change, CI stops. On the bot branch, write a migration in `database/migrations`
-  with the schema change (see `2026_09_23_000000_update_mailcoach_tables_to_v10_5.php`),
-  update `.github/mailcoach-migrations.sha256` (`sha256sum *` in that folder), push, and merge
-  the PR by hand once CI passes. The branch is then deleted and updates resume.
+  When they change, CI stops. An external automation detects the migration-check failure,
+  generates an idempotent migration under `database/migrations/` (following the pattern in
+  `2026_09_23_000000_update_mailcoach_tables_to_v10_5.php`), updates
+  `.github/mailcoach-migrations.sha256` (`sha256sum *` in that folder), verifies the migration
+  against a fresh MySQL database, pushes the commit to the `auto/*` branch under the fixed
+  identity `Mailcoach migration fix <migration-fix@users.noreply.github.com>`, and re-runs CI.
+  CI's `merge` job accepts commits from that identity on `auto/*` branches only if every file
+  they touch is under `database/migrations/` or is `.github/mailcoach-migrations.sha256`; any
+  other path or a manual upgrade step still blocks auto-merge for human review.
 - **Upstream conflict:** the `upstream` job fails and names the files. Merge
   `spatie/Mailcoach` main by hand, keeping the edits listed below. If upstream changed
   `composer.json`, run `composer update` too, so that `composer.lock` matches.

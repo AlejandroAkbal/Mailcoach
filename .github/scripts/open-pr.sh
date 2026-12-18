@@ -35,7 +35,7 @@ if [ -n "$remote" ] && [ "$(git rev-parse 'FETCH_HEAD^{tree}' 'FETCH_HEAD^1')" =
   echo "$branch already has this update"
   [ -n "$open" ] && exit 0
 else
-  . .github/scripts/deploy-key.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/deploy-key.sh"
   git push -q --force-with-lease="refs/heads/$branch:$remote" "$push_url" "HEAD:refs/heads/$branch"
 fi
 if [ -z "$open" ]; then
