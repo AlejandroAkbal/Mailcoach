@@ -21,7 +21,7 @@
         "ext-imagick": "*",
         "ext-intl": "*",
         "ext-redis": "*",
-        "guzzlehttp/guzzle": "^7.15.5",
+        "guzzlehttp/guzzle": "^8",
         "laravel/framework": "^13",
         "laravel/horizon": "^5.50.0",
         "laravel/sanctum": "^4.3.3",
