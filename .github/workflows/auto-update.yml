@@ -1,0 +1,223 @@
+# Daily updates, each delivered as a PR that CI merges once the production image builds and
+# boots (see ci.yml). A merge to main deploys through Coolify's webhook.
+#   composer:       security fixes at once (auto/composer-security), then everything within
+#                   the constraints with the 3-day cooldown from composer.json (auto/composer-update).
+#   composer-major: raises the constraint of each direct package that has a new major and
+#                   installs it, one PR per package, so a major that fails CI holds nothing back.
+#   php:            moves the base image to the newest PHP version (8.5 -> 8.6 -> 9.0).
+#   upstream:       merges spatie/Mailcoach main (a merge commit, so later syncs stay trivial).
+#   retest:         tests open Dependabot PRs again on today's main.
+# The base image's digest (the current PHP tag rebuilt with security fixes) and GitHub Actions
+# come from Dependabot (.github/dependabot.yml). CI starts this workflow again after each bot
+# merge, so the other bot branches are rebuilt on the new main.
+name: Auto-update
+
+on:
+  schedule:
+    - cron: '30 2 * * *' # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read # bot branches are pushed with the deploy key
+  pull-requests: write
+  actions: write # to start CI on the bot branches
+
+concurrency:
+  group: auto-update
+
+defaults:
+  run:
+    shell: bash # adds pipefail
+
+env:
+  GH_REPO: ${{ github.repository }} # gh would otherwise target spatie/Mailcoach
+  GH_TOKEN: ${{ github.token }}
+  MAIN: main
+
+jobs:
+  composer:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: composer update
+        env:
+          COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+          DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
+        run: |
+          . .github/scripts/composer.sh
+          failed=0
+          # Security fixes alone first, so that a failing routine update cannot hold them back.
+          security_fixes || failed=1
+          .github/scripts/open-pr.sh auto/composer-security 'chore(deps): composer security fixes' || failed=1
+          git reset -q --hard "$GITHUB_SHA"
+          composer update "${opts[@]}"
+          security_fixes || failed=1
+          .github/scripts/open-pr.sh auto/composer-update 'chore(deps): composer update' || failed=1
+          exit "$failed"
+
+  composer-major:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Raise constraints to new majors, one PR each
+        env:
+          COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+          DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
+        run: |
+          . .github/scripts/composer.sh
+          composer outdated --direct --major-only --locked --format=json --no-interaction \
+            '--ignore-platform-req=ext-*' > "$RUNNER_TEMP/outdated.json"
+          # ^11 for 10.x -> 11.y; ^0.6 for 0.5 -> 0.6. Only ^ constraints are raised: one written
+          # otherwise (1.2.*, 1.2.3) holds the package back on purpose.
+          mapfile -t majors < <(jq -r --slurpfile json composer.json '(.locked // .installed // [])[]
+            | select(($json[0].require + ($json[0]["require-dev"] // {}))[.name] // "" | startswith("^"))
+            | (.latest | ltrimstr("v") | split(".")) as $v
+            | "\(.name):^\(if $v[0] == "0" then "0.\($v[1])" else $v[0] end)"' "$RUNNER_TEMP/outdated.json")
+          raise() { # raise <package:constraint>...: require and install them together
+            local spec dev
+            for spec in "$@"; do
+              dev=() # keep a require-dev package in require-dev
+              if jq -e --arg n "${spec%%:*}" '.["require-dev"] // {} | has($n)' composer.json > /dev/null; then dev=(--dev); fi
+              composer require --no-update "${dev[@]}" "${opts[@]}" "$spec" || return 1
+            done
+            composer update "${@%%:*}" --with-all-dependencies "${opts[@]}" && security_fixes
+          }
+          failed=0 stuck=()
+          for spec in "${majors[@]}"; do
+            if raise "$spec"; then
+              .github/scripts/open-pr.sh "auto/major/${spec%%:*}" "chore(deps): ${spec%%:*} ${spec#*:}" || failed=1
+            else
+              stuck+=("$spec")
+            fi
+            git reset -q --hard "$GITHUB_SHA"
+          done
+          # Majors that need each other (A's new major requires B's) only install together.
+          if [ "${#stuck[@]}" -gt 1 ] && raise "${stuck[@]}"; then
+            .github/scripts/open-pr.sh auto/major/together "chore(deps): ${stuck[*]}" || failed=1
+            stuck=()
+          fi
+          git reset -q --hard "$GITHUB_SHA"
+          for spec in "${stuck[@]}"; do
+            echo "::warning::$spec cannot be installed yet: another package's constraint, or the 3-day cooldown"
+          done
+          # Close a major PR once main no longer needs it.
+          gh pr list --base "$MAIN" --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("auto/major/")) | "\(.number) \(.headRefName)"' |
+            while read -r number branch; do
+              package=${branch#auto/major/}
+              if [ "$package" != together ] && ! jq -e --arg n "$package" '(.locked // .installed // []) | any(.name == $n)' "$RUNNER_TEMP/outdated.json" > /dev/null; then
+                gh pr close "$number" --comment "$MAIN already has this major."
+              fi
+            done
+          exit "$failed"
+
+  php:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Move the base image to the newest PHP version
+        env:
+          DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
+        run: |
+          # Dependabot keeps the digest of the current tag fresh; this job moves the tag itself
+          # (8.5 -> 8.6 -> 9.0) in its own PR, so a PHP version that fails CI holds nothing else back.
+          from=$(sed -n 's/^FROM \(\S*\) AS base$/\1/p' Dockerfile) # serversideup/php:8.5-fpm-nginx-alpine@sha256:...
+          repo=${from%%:*} tag=${from#*:} tag=${tag%%@*}
+          current=${tag%%-*} variant=${tag#*-}
+          api=https://hub.docker.com/v2/repositories/$repo/tags
+          exists() { # exists <tag>: 0 if Docker Hub has it, 1 if not; any other answer fails the job
+            local code
+            code=$(curl -sS -o /dev/null -w '%{http_code}' "$api/$1")
+            case $code in 200) return 0 ;; 404) return 1 ;; esac
+            echo "::error::Docker Hub answered $code for $1"; exit 1
+          }
+          v=$current
+          while :; do
+            major=${v%%.*} minor=${v#*.}
+            if exists "$major.$((minor + 1))-$variant"; then v=$major.$((minor + 1))
+            elif exists "$((major + 1)).0-$variant"; then v=$((major + 1)).0
+            else break; fi
+          done
+          if [ "$v" = "$current" ]; then
+            echo "PHP $current is the newest"
+          else
+            # 3-day cooldown. The tag is republished at every rebuild, so prefer the newest
+            # release tag (8.6-fpm-nginx-alpine-v5.2.7, never republished) that is 3 days old.
+            cutoff=$(date -u -d '3 days ago' +%s)
+            age='.tag_last_pushed | sub("\\.[0-9]+"; "") | fromdateiso8601'
+            curl -fsS "$api?page_size=100&name=$v-$variant-v" > "$RUNNER_TEMP/releases.json"
+            digest=$(jq -r --arg re "^${v//./\\.}-$variant-v[0-9.]+\$" --argjson cutoff "$cutoff" \
+              "[.results[] | select((.name | test(\$re)) and ($age) <= \$cutoff)] | sort_by($age) | last | .digest // empty" \
+              "$RUNNER_TEMP/releases.json")
+            if [ -z "$digest" ]; then # no release tag yet: the tag itself, once 3 days old
+              curl -fsS "$api/$v-$variant" > "$RUNNER_TEMP/tag.json"
+              digest=$(jq -r --argjson cutoff "$cutoff" "select(($age) <= \$cutoff) | .digest" "$RUNNER_TEMP/tag.json")
+            fi
+            if [ -z "$digest" ]; then echo "PHP $v: no image 3 days old yet (cooldown)"; exit 0; fi
+            [[ $digest == sha256:* ]] || { echo "::error::Bad digest '$digest' for $v-$variant"; exit 1; }
+            sed -i "s|^FROM $from AS base\$|FROM $repo:$v-$variant@$digest AS base|" Dockerfile
+          fi
+          .github/scripts/open-pr.sh auto/php "chore(docker): move the base image to PHP $v"
+
+  upstream:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge spatie/Mailcoach main
+        env:
+          COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+          DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
+        run: |
+          git fetch -q https://github.com/spatie/Mailcoach.git main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo 'Already up to date with upstream'
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            if ! git merge --no-ff --no-edit -m "Merge spatie/Mailcoach main ($(git rev-parse --short FETCH_HEAD))" FETCH_HEAD; then
+              echo "::error::Upstream conflicts with our changes in: $(git diff --name-only --diff-filter=U | xargs). Merge by hand (see FORK.md)."
+              exit 1
+            fi
+            if ! git diff --quiet HEAD^1 HEAD -- composer.json; then # keep composer.lock in step
+              . .github/scripts/composer.sh
+              composer update "${opts[@]}"
+              security_fixes
+              git diff --quiet composer.lock || git commit -qm 'chore(deps): composer update for upstream composer.json changes' composer.lock
+            fi
+          fi
+          .github/scripts/open-pr.sh auto/upstream 'chore(upstream): merge spatie/Mailcoach main'
+
+  retest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test open Dependabot PRs on today's main
+        run: |
+          gh api "repos/$GH_REPO/pulls?base=$MAIN&state=open" --paginate \
+            --jq '.[] | select(.user.login == "dependabot[bot]") | .head.ref' |
+            while read -r branch; do gh workflow run ci.yml --ref "$branch"; done

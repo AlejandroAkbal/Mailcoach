@@ -1,0 +1,32 @@
+# The Docker base image's digest and GitHub Actions (majors included). The current PHP tag is
+# rebuilt with security fixes under the same name, so Dependabot follows its digest; moving to
+# a new PHP version is the job `php` of .github/workflows/auto-update.yml, in a separate PR so
+# that a PHP version that fails CI never holds back these rebuilds. Composer packages are
+# updated by the same workflow: Dependabot does not update indirect ones (e.g. Livewire).
+# CI merges each PR once the production image builds and boots (ci.yml, job merge).
+# Security updates skip the cooldown.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+      time: '03:00' # UTC
+    cooldown:
+      default-days: 3
+    ignore:
+      # Same tag, new digest only: the PHP version moves through auto-update.yml (job php).
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '03:00'
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ['*']

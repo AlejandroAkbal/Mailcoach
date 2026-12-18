@@ -1,13 +1,16 @@
 # Builds the production image the way Coolify does (docker-compose.prod.yml), boots web,
 # Horizon, MySQL and Redis, runs Coolify's post-deployment command (which migrates the
 # empty database), then requires /login to answer 200 and Horizon to be running.
+# A pull request is tested merged into main as main is at that moment. When CI passes on a
+# bot PR (Dependabot, or the auto/* branches of auto-update.yml), the merge job pushes
+# exactly that tested merge to main, and Coolify deploys it.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
+  workflow_dispatch: # bot branches are (re)tested this way
 
 permissions:
   contents: read
@@ -16,10 +19,22 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash # adds pipefail
+
+env:
+  MAIN: main # the branch bot PRs are merged into
+
 jobs:
   smoke:
+    # The auto/* branches are tested by the workflow_dispatch run their bot starts.
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'auto/')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      base: ${{ steps.merge.outputs.base }}
+      tree: ${{ steps.merge.outputs.tree }}
     env:
       COMPOSE_FILE: docker-compose.prod.yml:.github/compose.ci.yml
       COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
@@ -28,7 +43,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false # the Dockerfile copies the work tree into the image
+
+      - name: Merge into the target branch as it is now
+        id: merge
+        if: github.event_name != 'push'
+        env:
+          TARGET: ${{ github.base_ref || env.MAIN }}
+        run: .github/scripts/merge-into.sh "$TARGET" "$(git rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
 
       - name: Check the Composer token
         run: test -n "$COMPOSER_AUTH" || { echo '::error::Secret COMPOSER_AUTH is not set'; exit 1; }
@@ -41,6 +65,17 @@ jobs:
           echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
           APP_KEY=$(tail -1 "$GITHUB_ENV" | cut -d= -f2-) docker compose up -d --no-build --wait --wait-timeout 300
 
+      - name: composer.lock matches composer.json
+        run: docker compose exec -T laravel composer validate --no-check-publish
+
+      - name: Every Mailcoach migration is published
+        run: |
+          docker compose exec -T laravel sh -c 'cd vendor/spatie/laravel-mailcoach/database/migrations && sha256sum *' |
+            diff .github/mailcoach-migrations.sha256 - || {
+              echo '::error::The Mailcoach package changed its migrations. Add a migration under database/migrations with the schema change (see FORK.md), then update .github/mailcoach-migrations.sha256.'
+              exit 1
+            }
+
       - name: Post-deployment command (as Coolify runs it)
         run: docker compose exec -T laravel /usr/bin/composer run-script postdeploy
 
@@ -51,8 +86,83 @@ jobs:
           test "$code" = 200
 
       - name: Horizon is running
-        run: docker compose exec -T laravel-horizon php artisan horizon:status | tee /dev/stderr | grep -q 'is running'
+        run: docker compose exec -T laravel-horizon php artisan horizon:status | tee /dev/stderr | grep 'is running' > /dev/null
 
       - name: Container logs
         if: failure()
         run: docker compose logs --tail=150
+
+  merge:
+    needs: smoke
+    if: >-
+      (github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+        && github.event.pull_request.user.login == 'dependabot[bot]')
+      || (github.event_name == 'workflow_dispatch'
+        && (startsWith(github.ref_name, 'auto/') || startsWith(github.ref_name, 'dependabot/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One merge at a time: each one checks that main has not moved since its test.
+    concurrency:
+      group: merge-to-main
+      queue: max # keep every waiting merge instead of cancelling all but one
+    permissions:
+      contents: read # the push uses the deploy key
+      pull-requests: read
+      actions: write # to start Auto-update after a merge
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      TESTED_BASE: ${{ needs.smoke.outputs.base }}
+      TESTED_TREE: ${{ needs.smoke.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the bot's pull request
+        id: pr
+        run: |
+          pr=$(gh api "repos/$GH_REPO/pulls?head=${GH_REPO%%/*}:$BRANCH&base=$MAIN&state=open" --jq '.[0] // empty')
+          if [ -z "$pr" ]; then echo "::notice::No open PR from $BRANCH into $MAIN"; exit 0; fi
+          author=$(jq -r .user.login <<< "$pr")
+          case $author in
+            'dependabot[bot]'|'github-actions[bot]') ;;
+            *) echo "::notice::PR opened by $author, not a bot: it is merged by hand"; exit 0 ;;
+          esac
+          if [ "$(jq -r .head.sha <<< "$pr")" != "$HEAD_SHA" ]; then
+            echo "::notice::The PR has a newer commit; its own CI run merges it"; exit 0
+          fi
+          # Only bot commits: a human commit on a bot branch (e.g. a migration fix) is merged by hand.
+          humans=$(git log --first-parent --format=%an "$TESTED_BASE..$HEAD_SHA" | { grep -vxE 'github-actions\[bot\]|dependabot\[bot\]' || true; } | sort -u | xargs)
+          if [ -n "$humans" ]; then echo "::notice::$BRANCH has commits by $humans: it is merged by hand"; exit 0; fi
+          echo "number=$(jq -r .number <<< "$pr")" >> "$GITHUB_OUTPUT"
+
+      - name: Push the tested merge to main
+        if: steps.pr.outputs.number
+        env:
+          DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
+          MERGE_MESSAGE: 'Merge pull request #${{ steps.pr.outputs.number }} from ${{ github.repository_owner }}/${{ github.head_ref || github.ref_name }}'
+        run: |
+          # Auto-update rebuilds the auto/* branches on the current main and retests Dependabot's PRs.
+          retest() { echo "::notice::$1; testing again on the current $MAIN"; gh workflow run auto-update.yml --ref "$MAIN"; exit 0; }
+          .github/scripts/merge-into.sh "$MAIN" "$HEAD_SHA" > "$RUNNER_TEMP/merged"
+          base=$(sed -n 's/^base=//p' "$RUNNER_TEMP/merged") tree=$(sed -n 's/^tree=//p' "$RUNNER_TEMP/merged")
+          [ "$base" = "$TESTED_BASE" ] || retest "$MAIN moved since the test"
+          [ "$tree" = "$TESTED_TREE" ] || { echo "::error::The merge differs from the tested one"; exit 1; }
+          # Its push starts CI on main and the Coolify webhook. Not forced: if main moved, it is refused.
+          . .github/scripts/deploy-key.sh
+          if ! git push "$push_url" "HEAD:refs/heads/$MAIN"; then
+            [ "$(git ls-remote origin "refs/heads/$MAIN" | cut -f1)" = "$TESTED_BASE" ] || retest "$MAIN moved during the push"
+            echo "::error::The push to $MAIN was refused although $MAIN did not move: check the deploy key \"CI automerge\" and any rules on $MAIN"
+            exit 1
+          fi
+
+      - name: Rebuild the other updates on the new main
+        if: steps.pr.outputs.number
+        # Bot branches that touch the same files (composer.lock) conflict now; Auto-update
+        # rebuilds them on the new main and tests the open Dependabot PRs again.
+        run: gh workflow run auto-update.yml --ref "$MAIN"
