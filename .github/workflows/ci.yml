@@ -136,9 +136,11 @@ jobs:
           if [ "$(jq -r .head.sha <<< "$pr")" != "$HEAD_SHA" ]; then
             echo "::notice::The PR has a newer commit; its own CI run merges it"; exit 0
           fi
-          # Only bot commits: a human commit on a bot branch (e.g. a migration fix) is merged by hand.
-          humans=$(git log --first-parent --format=%an "$TESTED_BASE..$HEAD_SHA" | { grep -vxE 'github-actions\[bot\]|dependabot\[bot\]' || true; } | sort -u | xargs)
-          if [ -n "$humans" ]; then echo "::notice::$BRANCH has commits by $humans: it is merged by hand"; exit 0; fi
+          # Only bot commits, plus migration-fix commits on auto/* that stay within the allowed paths.
+          if ! reason=$(.github/scripts/check-bot-commits.sh "$BRANCH" "$TESTED_BASE" "$HEAD_SHA"); then
+            echo "::notice::$reason"
+            exit 0
+          fi
           echo "number=$(jq -r .number <<< "$pr")" >> "$GITHUB_OUTPUT"
 
       - name: Push the tested merge to main
@@ -148,7 +150,17 @@ jobs:
           MERGE_MESSAGE: 'Merge pull request #${{ steps.pr.outputs.number }} from ${{ github.repository_owner }}/${{ github.head_ref || github.ref_name }}'
         run: |
           # Auto-update rebuilds the auto/* branches on the current main and retests Dependabot's PRs.
-          retest() { echo "::notice::$1; testing again on the current $MAIN"; gh workflow run auto-update.yml --ref "$MAIN"; exit 0; }
+          # If a migration-fix commit is on HEAD, re-run CI directly instead of calling Auto-update
+          # (open-pr.sh refuses to overwrite non-bot commits).
+          retest() {
+            echo "::notice::$1; testing again on the current $MAIN"
+            if [ "$(git show -s --format='%an <%ae>' "$HEAD_SHA")" = 'Mailcoach migration fix <migration-fix@users.noreply.github.com>' ]; then
+              gh workflow run ci.yml --ref "$BRANCH"
+            else
+              gh workflow run auto-update.yml --ref "$MAIN"
+            fi
+            exit 0
+          }
           .github/scripts/merge-into.sh "$MAIN" "$HEAD_SHA" > "$RUNNER_TEMP/merged"
           base=$(sed -n 's/^base=//p' "$RUNNER_TEMP/merged") tree=$(sed -n 's/^tree=//p' "$RUNNER_TEMP/merged")
           [ "$base" = "$TESTED_BASE" ] || retest "$MAIN moved since the test"

@@ -79,12 +79,8 @@ jobs:
           . .github/scripts/composer.sh
           composer outdated --direct --major-only --locked --format=json --no-interaction \
             '--ignore-platform-req=ext-*' > "$RUNNER_TEMP/outdated.json"
-          # ^11 for 10.x -> 11.y; ^0.6 for 0.5 -> 0.6. Only ^ constraints are raised: one written
-          # otherwise (1.2.*, 1.2.3) holds the package back on purpose.
-          mapfile -t majors < <(jq -r --slurpfile json composer.json '(.locked // .installed // [])[]
-            | select(($json[0].require + ($json[0]["require-dev"] // {}))[.name] // "" | startswith("^"))
-            | (.latest | ltrimstr("v") | split(".")) as $v
-            | "\(.name):^\(if $v[0] == "0" then "0.\($v[1])" else $v[0] end)"' "$RUNNER_TEMP/outdated.json")
+          # Only raise to a major that has a stable tagged release at least 3 days old.
+          mapfile -t majors < <(.github/scripts/composer-major.sh select "$RUNNER_TEMP/outdated.json" composer.json)
           raise() { # raise <package:constraint>...: require and install them together
             local spec dev
             for spec in "$@"; do
@@ -92,7 +88,9 @@ jobs:
               if jq -e --arg n "${spec%%:*}" '.["require-dev"] // {} | has($n)' composer.json > /dev/null; then dev=(--dev); fi
               composer require --no-update "${dev[@]}" "${opts[@]}" "$spec" || return 1
             done
-            composer update "${@%%:*}" --with-all-dependencies "${opts[@]}" && security_fixes
+            composer update "${@%%:*}" --with-all-dependencies "${opts[@]}" \
+              && .github/scripts/composer-major.sh verify-lock composer.lock now "${@%%:*}" \
+              && security_fixes
           }
           failed=0 stuck=()
           for spec in "${majors[@]}"; do
@@ -112,13 +110,15 @@ jobs:
           for spec in "${stuck[@]}"; do
             echo "::warning::$spec cannot be installed yet: another package's constraint, or the 3-day cooldown"
           done
-          # Close a major PR once main no longer needs it.
+          # Close a major PR once main no longer needs a stable major update for that package.
           gh pr list --base "$MAIN" --state open --json number,headRefName \
             --jq '.[] | select(.headRefName | startswith("auto/major/")) | "\(.number) \(.headRefName)"' |
             while read -r number branch; do
               package=${branch#auto/major/}
-              if [ "$package" != together ] && ! jq -e --arg n "$package" '(.locked // .installed // []) | any(.name == $n)' "$RUNNER_TEMP/outdated.json" > /dev/null; then
-                gh pr close "$number" --comment "$MAIN already has this major."
+              if [ "$package" != together ] && ! jq -e --arg n "$package" \
+                '(.locked // .installed // []) | any(.name == $n and (.latest | test("^v?[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$")))' \
+                "$RUNNER_TEMP/outdated.json" > /dev/null; then
+                gh pr close "$number" --comment "$MAIN already has this major (or no stable major is released)."
               fi
             done
           exit "$failed"
