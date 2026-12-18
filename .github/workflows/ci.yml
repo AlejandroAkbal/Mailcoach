@@ -52,7 +52,7 @@ jobs:
         env:
           TARGET: ${{ github.base_ref || env.MAIN }}
         run: |
-          git show "origin/$TARGET:.github/scripts/merge-into.sh" > "$RUNNER_TEMP/merge-into.sh"
+          git show "refs/remotes/origin/$TARGET:.github/scripts/merge-into.sh" > "$RUNNER_TEMP/merge-into.sh"
           bash "$RUNNER_TEMP/merge-into.sh" "$TARGET" "$(git rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
 
       - name: Check the Composer token
