@@ -71,7 +71,7 @@ Files only we have:
 - `composer.lock`: upstream ignores it because it is a `create-project` template; a deployed
   app needs it so that CI tests exactly what production installs. It is tracked despite the
   upstream `.gitignore` entry, which therefore needs no change.
-- `database/migrations/2024_01_00_00000{1,2,3}_*`, `2026_02_17_*`, `2026_09_23_*`: the
+- `database/migrations/2024_01_00_00000{1,2,3}_*`, `2026_02_17_*`, `2026_09_23_*`, `2026_12_18_*`: the
   published Mailcoach migrations and the ones we wrote for later Mailcoach versions.
   `2024_01_00_000001` skips `users.welcome_valid_until` when it exists, so a new
   database can migrate; production ran it long before that check was added.
