@@ -51,7 +51,9 @@ jobs:
         if: github.event_name != 'push'
         env:
           TARGET: ${{ github.base_ref || env.MAIN }}
-        run: .github/scripts/merge-into.sh "$TARGET" "$(git rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          git show "origin/$TARGET:.github/scripts/merge-into.sh" > "$RUNNER_TEMP/merge-into.sh"
+          bash "$RUNNER_TEMP/merge-into.sh" "$TARGET" "$(git rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
 
       - name: Check the Composer token
         run: test -n "$COMPOSER_AUTH" || { echo '::error::Secret COMPOSER_AUTH is not set'; exit 1; }
@@ -118,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.TESTED_BASE }}
+          ref: ${{ env.MAIN }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -139,7 +141,7 @@ jobs:
           git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null || git fetch -q --no-tags origin "refs/pull/$number/head"
           # Only bot commits, plus migration-fix commits on auto/* that stay within the allowed paths.
           rc=0
-          reason=$(.github/scripts/check-bot-commits.sh "$BRANCH" "$TESTED_BASE" "$HEAD_SHA") || rc=$?
+          reason=$(.github/scripts/check-bot-commits.sh "$BRANCH" HEAD "$HEAD_SHA") || rc=$?
           if [ "$rc" -eq 1 ] && [ -n "$reason" ]; then
             echo "::notice::$reason"
             exit 0
@@ -168,8 +170,8 @@ jobs:
             fi
             exit 0
           }
-          cp .github/scripts/deploy-key.sh "$RUNNER_TEMP/deploy-key.sh"
-          .github/scripts/merge-into.sh "$MAIN" "$HEAD_SHA" > "$RUNNER_TEMP/merged"
+          cp .github/scripts/deploy-key.sh .github/scripts/merge-into.sh "$RUNNER_TEMP/"
+          bash "$RUNNER_TEMP/merge-into.sh" "$MAIN" "$HEAD_SHA" > "$RUNNER_TEMP/merged"
           base=$(sed -n 's/^base=//p' "$RUNNER_TEMP/merged") tree=$(sed -n 's/^tree=//p' "$RUNNER_TEMP/merged")
           [ "$base" = "$TESTED_BASE" ] || retest "$MAIN moved since the test"
           [ "$tree" = "$TESTED_TREE" ] || { echo "::error::The merge differs from the tested one"; exit 1; }

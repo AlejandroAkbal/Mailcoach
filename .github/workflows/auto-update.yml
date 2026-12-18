@@ -199,6 +199,8 @@ jobs:
           COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
           DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
         run: |
+          rm -rf "$RUNNER_TEMP/scripts"
+          cp -a .github/scripts "$RUNNER_TEMP/scripts"
           git fetch -q https://github.com/spatie/Mailcoach.git main
           if git merge-base --is-ancestor FETCH_HEAD HEAD; then
             echo 'Already up to date with upstream'
@@ -210,13 +212,13 @@ jobs:
               exit 1
             fi
             if ! git diff --quiet HEAD^1 HEAD -- composer.json; then # keep composer.lock in step
-              . .github/scripts/composer.sh
+              . "$RUNNER_TEMP/scripts/composer.sh"
               composer update "${opts[@]}"
               security_fixes
               git diff --quiet composer.lock || git commit -qm 'chore(deps): composer update for upstream composer.json changes' composer.lock
             fi
           fi
-          .github/scripts/open-pr.sh auto/upstream 'chore(upstream): merge spatie/Mailcoach main'
+          "$RUNNER_TEMP/scripts/open-pr.sh" auto/upstream 'chore(upstream): merge spatie/Mailcoach main'
 
   retest:
     if: github.ref == 'refs/heads/main'
