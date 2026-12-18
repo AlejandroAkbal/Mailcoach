@@ -33,8 +33,8 @@ case "$cmd" in
     composer_json=${2:?missing composer.json}
     cutoff=$(parse_cutoff "${3:-now}")
 
-    # ^11 for 10.x -> 11.y; ^0.6 for 0.5 -> 0.6. Only ^ constraints are raised: one written
-    # otherwise (1.2.*, 1.2.3) holds the package back on purpose.
+    # ^11 for 10.x -> 11.y; ^0.6 for 0.5 -> 0.6; ^0.0.5 for 0.0.4 -> 0.0.5. Only ^ constraints
+    # are raised: one written otherwise (1.2.*, 1.2.3) holds the package back on purpose.
     jq -r --slurpfile json "$composer_json" '
       (.locked // .installed // [])[]
       | select(($json[0].require + ($json[0]["require-dev"] // {}))[.name] // "" | startswith("^"))
@@ -59,8 +59,10 @@ case "$cmd" in
         continue
       fi
       ver=${latest#v}
-      IFS=. read -r major minor _ <<< "$ver"
-      if [ "$major" = "0" ]; then
+      IFS=. read -r major minor patch _ <<< "$ver"
+      if [ "$major" = "0" ] && [ "$minor" = "0" ] && [ -n "$patch" ]; then
+        printf '%s:^0.0.%s\n' "$name" "$patch"
+      elif [ "$major" = "0" ]; then
         printf '%s:^0.%s\n' "$name" "$minor"
       else
         printf '%s:^%s\n' "$name" "$major"

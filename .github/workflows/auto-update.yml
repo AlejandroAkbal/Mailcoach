@@ -80,7 +80,9 @@ jobs:
           composer outdated --direct --major-only --locked --format=json --no-interaction \
             '--ignore-platform-req=ext-*' > "$RUNNER_TEMP/outdated.json"
           # Only raise to a major that has a stable tagged release at least 3 days old.
-          mapfile -t majors < <(.github/scripts/composer-major.sh select "$RUNNER_TEMP/outdated.json" composer.json)
+          selected=$(.github/scripts/composer-major.sh select "$RUNNER_TEMP/outdated.json" composer.json)
+          majors=()
+          if [ -n "$selected" ]; then mapfile -t majors <<< "$selected"; fi
           raise() { # raise <package:constraint>...: require and install them together
             local spec dev
             for spec in "$@"; do
@@ -115,10 +117,15 @@ jobs:
             --jq '.[] | select(.headRefName | startswith("auto/major/")) | "\(.number) \(.headRefName)"' |
             while read -r number branch; do
               package=${branch#auto/major/}
-              if [ "$package" != together ] && ! jq -e --arg n "$package" \
-                '(.locked // .installed // []) | any(.name == $n and (.latest | test("^v?[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$")))' \
-                "$RUNNER_TEMP/outdated.json" > /dev/null; then
+              [ "$package" != together ] || continue
+              rc=0
+              jq -e --arg n "$package" \
+                '(.locked // .installed // []) | any(.name == $n and ((.latest // "") | test("^v?[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$")))' \
+                "$RUNNER_TEMP/outdated.json" > /dev/null || rc=$?
+              if [ "$rc" -eq 1 ]; then
                 gh pr close "$number" --comment "$MAIN already has this major (or no stable major is released)."
+              elif [ "$rc" -ne 0 ]; then
+                exit "$rc"
               fi
             done
           exit "$failed"

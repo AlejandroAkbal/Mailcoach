@@ -15,10 +15,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 defaults:
   run:
     shell: bash # adds pipefail
@@ -32,6 +28,9 @@ jobs:
     if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'auto/')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: ci-${{ github.ref }}
+      cancel-in-progress: true
     outputs:
       base: ${{ steps.merge.outputs.base }}
       tree: ${{ steps.merge.outputs.tree }}
@@ -119,7 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.HEAD_SHA }}
+          ref: ${{ env.TESTED_BASE }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -136,14 +135,22 @@ jobs:
           if [ "$(jq -r .head.sha <<< "$pr")" != "$HEAD_SHA" ]; then
             echo "::notice::The PR has a newer commit; its own CI run merges it"; exit 0
           fi
+          number=$(jq -r .number <<< "$pr")
+          git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null || git fetch -q --no-tags origin "refs/pull/$number/head"
           # Only bot commits, plus migration-fix commits on auto/* that stay within the allowed paths.
-          if ! reason=$(.github/scripts/check-bot-commits.sh "$BRANCH" "$TESTED_BASE" "$HEAD_SHA"); then
+          rc=0
+          reason=$(.github/scripts/check-bot-commits.sh "$BRANCH" "$TESTED_BASE" "$HEAD_SHA") || rc=$?
+          if [ "$rc" -eq 1 ] && [ -n "$reason" ]; then
             echo "::notice::$reason"
             exit 0
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::check-bot-commits.sh failed unexpectedly (exit $rc)"
+            exit "$rc"
           fi
-          echo "number=$(jq -r .number <<< "$pr")" >> "$GITHUB_OUTPUT"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
 
       - name: Push the tested merge to main
+        id: push
         if: steps.pr.outputs.number
         env:
           DEPLOY_KEY: ${{ secrets.AUTOMERGE_DEPLOY_KEY }}
@@ -161,20 +168,22 @@ jobs:
             fi
             exit 0
           }
+          cp .github/scripts/deploy-key.sh "$RUNNER_TEMP/deploy-key.sh"
           .github/scripts/merge-into.sh "$MAIN" "$HEAD_SHA" > "$RUNNER_TEMP/merged"
           base=$(sed -n 's/^base=//p' "$RUNNER_TEMP/merged") tree=$(sed -n 's/^tree=//p' "$RUNNER_TEMP/merged")
           [ "$base" = "$TESTED_BASE" ] || retest "$MAIN moved since the test"
           [ "$tree" = "$TESTED_TREE" ] || { echo "::error::The merge differs from the tested one"; exit 1; }
           # Its push starts CI on main and the Coolify webhook. Not forced: if main moved, it is refused.
-          . .github/scripts/deploy-key.sh
+          . "$RUNNER_TEMP/deploy-key.sh"
           if ! git push "$push_url" "HEAD:refs/heads/$MAIN"; then
             [ "$(git ls-remote origin "refs/heads/$MAIN" | cut -f1)" = "$TESTED_BASE" ] || retest "$MAIN moved during the push"
             echo "::error::The push to $MAIN was refused although $MAIN did not move: check the deploy key \"CI automerge\" and any rules on $MAIN"
             exit 1
           fi
+          echo "pushed=1" >> "$GITHUB_OUTPUT"
 
       - name: Rebuild the other updates on the new main
-        if: steps.pr.outputs.number
+        if: steps.push.outputs.pushed
         # Bot branches that touch the same files (composer.lock) conflict now; Auto-update
         # rebuilds them on the new main and tests the open Dependabot PRs again.
         run: gh workflow run auto-update.yml --ref "$MAIN"
