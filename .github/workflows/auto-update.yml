@@ -7,6 +7,7 @@
 #   php:            moves the base image to the newest PHP version (8.5 -> 8.6 -> 9.0).
 #   upstream:       merges spatie/Mailcoach main (a merge commit, so later syncs stay trivial).
 #   retest:         tests open Dependabot PRs again on today's main.
+#   dependabot:     triggers Dependabot version updates on this fork (docker daily, github-actions on Mondays).
 # The base image's digest (the current PHP tag rebuilt with security fixes) and GitHub Actions
 # come from Dependabot (.github/dependabot.yml). CI starts this workflow again after each bot
 # merge, so the other bot branches are rebuilt on the new main.
@@ -230,3 +231,25 @@ jobs:
           gh api "repos/$GH_REPO/pulls?base=$MAIN&state=open" --paginate \
             --jq '.[] | select(.user.login == "dependabot[bot]") | .head.ref' |
             while read -r branch; do gh workflow run ci.yml --ref "$branch"; done
+
+  dependabot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # required by POST /repos/{owner}/{repo}/dependabot/updates
+    steps:
+      - name: Trigger Dependabot version updates
+        run: |
+          trigger() {
+            gh api -X POST "repos/$GH_REPO/dependabot/updates" \
+              -H 'X-GitHub-Api-Version: 2026-03-10' \
+              -f package_ecosystem="$1" \
+              -f directory=/
+          }
+          failed=0
+          trigger docker || failed=1
+          if [ "$(date -u +%u)" = 1 ]; then
+            trigger github-actions || failed=1
+          fi
+          exit "$failed"
