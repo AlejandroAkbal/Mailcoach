@@ -25,7 +25,7 @@
 
 Because Spatie distributes Mailcoach exclusively as a proprietary Composer package via their private Satis repository and **does not publish official Docker images**, self-hosting in containerized environments typically requires rolling a custom build.
 
-This repository provides an **automated, battle-tested Docker Compose template designed specifically for [Coolify 4](https://coolify.io)**. It packages the web application, queue workers, database, and Redis cache into a zero-drift, self-healing stack.
+This repository provides an **automated, battle-tested Docker Compose template designed specifically for [Coolify 4](https://coolify.io)**. It packages the web application, queue workers, task scheduler, and Redis cache into a zero-drift, self-healing stack.
 
 ---
 
@@ -33,6 +33,7 @@ This repository provides an **automated, battle-tested Docker Compose template d
 
 - 🚀 **Turnkey Coolify 4 Support:** Pre-configured `docker-compose.prod.yml` that works seamlessly with Coolify's Docker Compose build pack.
 - ⚡ **Full Laravel Horizon Worker:** Dedicated queue processing container with configured queues (`mailcoach-general`, `mailcoach-heavy`, `mailcoach-feedback`) and health checks.
+- ⏱️ **Built-in Laravel Scheduler:** Dedicated single-replica `laravel-scheduler` container running `php artisan schedule:work` with `healthcheck-schedule` and graceful `SIGTERM` shutdown — no Coolify scheduled task needed.
 - 🔒 **Satis Authentication:** The license (`COMPOSER_AUTH`) is a Docker build argument: it stays out of git and out of the running app's environment, but it is visible in the image history on the server.
 - 🔄 **Automatic Updates:** Upstream, Composer (majors too), the PHP version, the base image and GitHub Actions arrive as PRs that CI tests and merges (see `FORK.md`).
 - 🛡️ **Zero Downtime & Isolated Resources:** Portable image tagging (`${COOLIFY_RESOURCE_UUID:-mailcoach}-laravel:latest`) that prevents image collisions across multi-tenant servers.
@@ -56,8 +57,8 @@ This repository provides an **automated, battle-tested Docker Compose template d
              ├─────────────────────────────────────────┐                               │
              │                                         │                               │
 ┌────────────┴────────────┐             ┌──────────────┴────────────┐                  │
-│ laravel-horizon (Worker)│             │      Coolify Cron Task    │                  │
-│  Background Jobs & SES  │             │   artisan schedule:run    ├──────────────────┘
+│ laravel-horizon (Worker)│             │ laravel-scheduler (Cron)  │                  │
+│  Background Jobs & SES  │             │   artisan schedule:work   ├──────────────────┘
 └─────────────────────────┘             └───────────────────────────┘
 ```
 
@@ -99,14 +100,13 @@ Add the standard runtime secrets under **Environment Variables**:
 
 *(Database and Redis connection variables are automatically linked via Docker Compose service discovery).*
 
-### Step 4: Configure the Scheduler
+### Step 4: Scheduler (Built-in)
 Mailcoach requires the Laravel scheduler to run every minute for automations, scheduled campaigns, and feedback processing.
 
-In Coolify, go to your Application → **Scheduled Tasks** → **Add Task**:
-* **Name:** `Mailcoach Scheduler`
-* **Command:** `php /var/www/html/artisan schedule:run`
-* **Frequency:** `* * * * *` (Every minute)
-* **Container:** `laravel`
+This is handled automatically by the dedicated `laravel-scheduler` service in `docker-compose.prod.yml`, which runs `php /var/www/html/artisan schedule:work` with `healthcheck-schedule` and graceful `SIGTERM` shutdown.
+
+* **Do not add a Coolify Scheduled Task** for `schedule:run` — an external scheduled task duplicates runs and can target the wrong container while Compose services are recreating during redeploys.
+* **Keep `laravel-scheduler` at a single replica** so scheduled tasks are not executed twice concurrently.
 
 ### Step 5: Deploy & Create Admin User
 1. In the Application's **General** settings, set **Post-deployment command** to `/usr/bin/composer run-script postdeploy` in container `laravel` (it migrates the database), then click **Deploy** in Coolify.

@@ -78,6 +78,39 @@ services:
             - laravel
 
 
+    laravel-scheduler:
+        build:
+          dockerfile: Dockerfile
+          context: .
+          args:
+            COMPOSER_AUTH: '${COMPOSER_AUTH}'
+        image: '${COOLIFY_RESOURCE_UUID:-mailcoach}-laravel:latest'
+        # Keep at a single replica: multiple schedulers would run every task concurrently.
+        # Non-default command bypasses s6-overlay/Nginx/PHP-FPM and execs schedule:work as PID 1.
+        command: ["php", "/var/www/html/artisan", "schedule:work"]
+        restart: unless-stopped
+        # Docker's default is 10 s; give in-flight scheduled runs time to finish on deploys.
+        # ScheduleWorkCommand traps SIGTERM; the image's own stop signal is meant for PHP-FPM.
+        stop_signal: SIGTERM
+        stop_grace_period: 2m
+        environment:
+          <<: *common-variables
+          AUTORUN_ENABLED: "false"
+        volumes:
+          - 'mailcoach-storage:/var/www/html/storage'
+        healthcheck:
+          test: ["CMD", "healthcheck-schedule"]
+          interval: 10s
+          timeout: 5s
+          retries: 3
+          start_period: 10s
+        depends_on:
+          laravel:
+            condition: service_healthy
+          mailcoach-redis:
+            condition: service_healthy
+
+
     mailcoach-redis:
         image: 'redis:alpine'
         restart: unless-stopped
