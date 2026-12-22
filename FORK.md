@@ -21,7 +21,7 @@ window, below) are resolved afresh, so Coolify's build can differ slightly from 
 | npm packages (no lock file) | `npm install --before` = 3 days ago, at image build | each build |
 
 `.github/workflows/ci.yml` tests each PR merged into `main` as `main` is at that moment: it
-builds the production image from `docker-compose.prod.yml`, boots web, Horizon, MySQL and
+builds the production image from `docker-compose.prod.yml`, boots web, Horizon, scheduler, MySQL and
 Redis, runs the post-deployment command (which migrates an empty database), and requires
 `/login` 200 and Horizon running. On a bot PR its `merge` job then pushes that exact tested
 merge to `main` with the deploy key `AUTOMERGE_DEPLOY_KEY` (a repository secret for both
