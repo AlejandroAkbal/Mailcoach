@@ -2,7 +2,7 @@
 # Pinned by digest because the tag is republished in place (the 2026-12-15 rebuild broke
 # `install-php-extensions bcmath`). Dependabot proposes each new digest, the Auto-update
 # workflow each new PHP version, and CI merges them once the image builds and boots.
-FROM serversideup/php:8.6-fpm-nginx-alpine@sha256:0c66a963ef884443240dec44042d560f795ffdd0b9097e73b96d73f9eb5169e1 AS base
+FROM serversideup/php:8.6-fpm-nginx-alpine@sha256:ffb25f20b94dcd809844d666bbc289debd9ea9074871ed72102c49de807cb1f0 AS base
 
 ENV PHP_OPCACHE_ENABLE=1
 ENV HEALTHCHECK_PATH=/up
