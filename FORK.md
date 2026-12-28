@@ -69,6 +69,9 @@ the major job only raises `^` constraints.
 Files only we have:
 
 - `FORK.md` (this file) and `docs/coolify-deployment.md` (Coolify setup notes, formerly our README).
+- `config/mailcoach.php`: only the Mailcoach keys we set (Turnstile on the sign-up form, from
+  `MAILCOACH_TURNSTILE_KEY` and `MAILCOACH_TURNSTILE_SECRET`); the package supplies the rest.
+- `tests/Feature/TurnstileTest.php`.
 - `Dockerfile`, `docker-compose.prod.yml`: the production image and stack Coolify builds.
   `docker-compose.yml` is a Laravel Sail file for local use.
 - `.github/`: CI, auto-update, Dependabot, and the Mailcoach migration checksums.
@@ -88,7 +91,8 @@ Upstream files we edit:
   scripts (Coolify runs `composer run-script postdeploy` after each deploy), the cooldown
   policy, and `require-published-time: false` for Satis (it publishes no release times).
 - `.gitignore`: tracks `database/migrations`; ignores `.phpunit.result.cache`.
-- `.env.example`: `COMPOSER_AUTH` (Satis license, a build argument in Coolify).
+- `.env.example`: `COMPOSER_AUTH` (Satis license, a build argument in Coolify) and the two
+  Turnstile variables.
 - `bootstrap/app.php`: `trustProxies('*')`, as the app runs behind Coolify's proxy.
 - `database/migrations/0001_01_01_00000{0,2,3}_*`: `hasTable` guards, because production's
   tables were created by older migrations.
