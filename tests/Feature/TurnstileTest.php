@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Support\Arr;
+use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -19,7 +20,9 @@ class TurnstileTest extends TestCase
     protected function tearDown(): void
     {
         foreach (self::VARIABLES as $variable) {
+            Env::getRepository()->clear($variable);
             unset($_SERVER[$variable], $_ENV[$variable]);
+            putenv($variable);
         }
 
         parent::tearDown();
@@ -82,7 +85,10 @@ class TurnstileTest extends TestCase
     private function bootWith(string $key, string $secret): void
     {
         foreach (array_combine(self::VARIABLES, [$key, $secret]) as $variable => $value) {
+            // Drop Dotenv's record of the variable so refreshApplication() does not reload .env over it.
+            Env::getRepository()->clear($variable);
             $_SERVER[$variable] = $_ENV[$variable] = $value;
+            putenv("{$variable}={$value}");
         }
 
         $this->refreshApplication();
