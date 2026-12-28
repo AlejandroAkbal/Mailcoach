@@ -3258,16 +3258,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.11.2",
+            "version": "2.11.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "e1721303431039810a04f0adab57fa1f84524bd7"
+                "reference": "40183ae4b7f5c89f504adce530d2f3925faff961"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/e1721303431039810a04f0adab57fa1f84524bd7",
-                "reference": "e1721303431039810a04f0adab57fa1f84524bd7",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/40183ae4b7f5c89f504adce530d2f3925faff961",
+                "reference": "40183ae4b7f5c89f504adce530d2f3925faff961",
                 "shasum": ""
             },
             "require": {
@@ -3357,8 +3357,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-23T22:35:43+00:00",
-            "published-time": "2026-12-23T22:37:23+00:00"
+            "time": "2026-12-24T17:52:04+00:00",
+            "published-time": "2026-12-24T17:59:10+00:00"
         },
         {
             "name": "league/config",
@@ -6928,16 +6928,16 @@
         },
         {
             "name": "spatie/laravel-medialibrary",
-            "version": "11.25.2",
+            "version": "11.25.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/spatie/laravel-medialibrary.git",
-                "reference": "36a0c7b952c3bd893cffc39cee61a18ca19bdd9c"
+                "reference": "f4b7a52aafd1e45dd00430d0a87a7bba0b51ae8a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/spatie/laravel-medialibrary/zipball/36a0c7b952c3bd893cffc39cee61a18ca19bdd9c",
-                "reference": "36a0c7b952c3bd893cffc39cee61a18ca19bdd9c",
+                "url": "https://api.github.com/repos/spatie/laravel-medialibrary/zipball/f4b7a52aafd1e45dd00430d0a87a7bba0b51ae8a",
+                "reference": "f4b7a52aafd1e45dd00430d0a87a7bba0b51ae8a",
                 "shasum": ""
             },
             "require": {
@@ -7022,7 +7022,7 @@
             ],
             "support": {
                 "issues": "https://github.com/spatie/laravel-medialibrary/issues",
-                "source": "https://github.com/spatie/laravel-medialibrary/tree/11.25.2"
+                "source": "https://github.com/spatie/laravel-medialibrary/tree/11.25.3"
             },
             "funding": [
                 {
@@ -7034,8 +7034,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-23T10:03:36+00:00",
-            "published-time": "2026-12-23T10:13:37+00:00"
+            "time": "2026-12-24T10:31:58+00:00",
+            "published-time": "2026-12-24T10:32:17+00:00"
         },
         {
             "name": "spatie/laravel-navigation",
