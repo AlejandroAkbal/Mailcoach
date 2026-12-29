@@ -29,6 +29,10 @@ x-common-variables: &common-variables
   # standalone DB), where Coolify's own Redis answers to the alias 'redis'.
   REDIS_HOST: 'mailcoach-redis'
 
+  # Cloudflare Turnstile on the sign-up form, on only when both are set.
+  MAILCOACH_TURNSTILE_KEY: '${MAILCOACH_TURNSTILE_KEY:-}'
+  MAILCOACH_TURNSTILE_SECRET: '${MAILCOACH_TURNSTILE_SECRET:-}'
+
   # Node.js
   NODE_ENV: 'production'
 
