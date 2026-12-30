@@ -3675,16 +3675,16 @@
         },
         {
             "name": "league/html-to-markdown",
-            "version": "5.2.7",
+            "version": "5.2.10",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/html-to-markdown.git",
-                "reference": "447070ed7dbd13349f13288a859ac634b4304f4e"
+                "reference": "3b35df28df0c9d2ba4e136e5097e1548589284bf"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/html-to-markdown/zipball/447070ed7dbd13349f13288a859ac634b4304f4e",
-                "reference": "447070ed7dbd13349f13288a859ac634b4304f4e",
+                "url": "https://api.github.com/repos/thephpleague/html-to-markdown/zipball/3b35df28df0c9d2ba4e136e5097e1548589284bf",
+                "reference": "3b35df28df0c9d2ba4e136e5097e1548589284bf",
                 "shasum": ""
             },
             "require": {
@@ -3741,7 +3741,7 @@
             ],
             "support": {
                 "issues": "https://github.com/thephpleague/html-to-markdown/issues",
-                "source": "https://github.com/thephpleague/html-to-markdown/tree/5.2.7"
+                "source": "https://github.com/thephpleague/html-to-markdown/tree/5.2.10"
             },
             "funding": [
                 {
@@ -3757,8 +3757,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-22T02:39:05+00:00",
-            "published-time": "2026-12-22T02:41:03+00:00"
+            "time": "2026-12-29T15:44:52+00:00",
+            "published-time": "2026-12-29T15:48:02+00:00"
         },
         {
             "name": "league/mime-type-detection",
@@ -4225,16 +4225,16 @@
         },
         {
             "name": "livewire/livewire",
-            "version": "v4.4.13",
+            "version": "v4.4.14",
             "source": {
                 "type": "git",
                 "url": "https://github.com/livewire/livewire.git",
-                "reference": "d51410aeccd61d16cf00ec584ca474ceb87195a9"
+                "reference": "bc405ddd36eea5f08a60113ea79d3030ba3b9911"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/livewire/livewire/zipball/d51410aeccd61d16cf00ec584ca474ceb87195a9",
-                "reference": "d51410aeccd61d16cf00ec584ca474ceb87195a9",
+                "url": "https://api.github.com/repos/livewire/livewire/zipball/bc405ddd36eea5f08a60113ea79d3030ba3b9911",
+                "reference": "bc405ddd36eea5f08a60113ea79d3030ba3b9911",
                 "shasum": ""
             },
             "require": {
@@ -4289,7 +4289,7 @@
             "description": "A front-end framework for Laravel.",
             "support": {
                 "issues": "https://github.com/livewire/livewire/issues",
-                "source": "https://github.com/livewire/livewire/tree/v4.4.13"
+                "source": "https://github.com/livewire/livewire/tree/v4.4.14"
             },
             "funding": [
                 {
@@ -4297,8 +4297,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-14T16:10:01+00:00",
-            "published-time": "2026-12-14T16:12:11+00:00"
+            "time": "2026-12-29T02:38:59+00:00",
+            "published-time": "2026-12-29T02:40:10+00:00"
         },
         {
             "name": "maennchen/zipstream-php",
@@ -4652,16 +4652,16 @@
         },
         {
             "name": "nette/php-generator",
-            "version": "v4.2.6",
+            "version": "v4.2.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nette/php-generator.git",
-                "reference": "c8370353122485f4c4bc87151abcf886c87013eb"
+                "reference": "0af52e45f94ed9513fef5dae030e306bfbe4a713"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nette/php-generator/zipball/c8370353122485f4c4bc87151abcf886c87013eb",
-                "reference": "c8370353122485f4c4bc87151abcf886c87013eb",
+                "url": "https://api.github.com/repos/nette/php-generator/zipball/0af52e45f94ed9513fef5dae030e306bfbe4a713",
+                "reference": "0af52e45f94ed9513fef5dae030e306bfbe4a713",
                 "shasum": ""
             },
             "require": {
@@ -4718,10 +4718,10 @@
             ],
             "support": {
                 "issues": "https://github.com/nette/php-generator/issues",
-                "source": "https://github.com/nette/php-generator/tree/v4.2.6"
+                "source": "https://github.com/nette/php-generator/tree/v4.2.7"
             },
-            "time": "2026-12-28T18:11:39+00:00",
-            "published-time": "2026-12-28T18:22:15+00:00"
+            "time": "2026-12-29T10:25:57+00:00",
+            "published-time": "2026-12-29T10:28:15+00:00"
         },
         {
             "name": "nette/schema",
@@ -5103,16 +5103,16 @@
         },
         {
             "name": "openspout/openspout",
-            "version": "v4.33.1",
+            "version": "v4.33.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/openspout/openspout.git",
-                "reference": "82f741346e740301c5fcacb330ca5b8bb70e6243"
+                "reference": "f83e2a48257434caf73d61dfb84c92dd5f6ef62f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/openspout/openspout/zipball/82f741346e740301c5fcacb330ca5b8bb70e6243",
-                "reference": "82f741346e740301c5fcacb330ca5b8bb70e6243",
+                "url": "https://api.github.com/repos/openspout/openspout/zipball/f83e2a48257434caf73d61dfb84c92dd5f6ef62f",
+                "reference": "f83e2a48257434caf73d61dfb84c92dd5f6ef62f",
                 "shasum": ""
             },
             "require": {
@@ -5180,7 +5180,7 @@
             ],
             "support": {
                 "issues": "https://github.com/openspout/openspout/issues",
-                "source": "https://github.com/openspout/openspout/tree/v4.33.1"
+                "source": "https://github.com/openspout/openspout/tree/v4.33.2"
             },
             "funding": [
                 {
@@ -5192,8 +5192,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-24T14:04:42+00:00",
-            "published-time": "2026-12-24T14:40:19+00:00"
+            "time": "2026-12-29T20:16:41+00:00",
+            "published-time": "2026-12-29T20:17:47+00:00"
         },
         {
             "name": "phpoption/phpoption",
